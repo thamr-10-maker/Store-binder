@@ -1102,6 +1102,7 @@ function signOut() { ME = null; REAL = null; try { localStorage.removeItem("sb-m
 VIEWS.home = (me, mgr) => {
   const d = today(), tasks = tasksFor(d), mine = tasks.filter(t => t.who === ME), free = tasks.filter(t => !t.who && !t.done);
   const events = formsOn().filter(id => cfgForm(id).freq === "event" && (mgr || !FORMS[id].mgr));
+  if (mgr && !REAL) zone7Once();
   let h = myDayCard(me) + brkCard(me, mgr) + salesHero() + (S.cfg && S.cfg.catalogDate ? `<button class="task" data-go="stock"><span class="grow"><b>${LANG === "ar" ? "البحث في المخزون" : "Stock finder"}</b><small>${LANG === "ar" ? "هل المقاس متوفر؟ ابحث باسم الموديل" : "Do we have the size? Search by model name"}</small></span><span class="chip">${LANG === "ar" ? "بحث" : "Search"}</span></button>` : "") + cbCard();
   if (mgr) {
     const done = tasks.filter(t => t.done).length, late = tasks.filter(t => t.late).length;
@@ -1579,6 +1580,9 @@ const zoneList = all => Object.entries(zoneCfg()).map(([id, z]) => ({ id, ...z }
 const zoneAsg = (date, zid) => { const v = (planOf(date).zones || {})[zid]; if (!v) return []; if (Array.isArray(v.list)) return v.list.filter(a => a && a.who); return ["AM", "PM"].filter(s => v[s]).map(s => ({ who: v[s], s })); };
 const zonesOf = (date, sid) => zoneList().flatMap(z => zoneAsg(date, z.id).filter(a => a.who === sid).map(a => ({ z, s: a.s })));
 const saveZones = patch => { const has = S.cfg && S.cfg.zonesV === 3 && S.cfg.zones && Object.keys(S.cfg.zones).length; if (has) return Data.saveCfg({ zones: patch }); const c = clone(S.cfg); c.zones = deepMerge(ZONE_DEF(), patch); c.zonesV = 3; return Data.setCfg(c); };
+/* one-time: the store asked for a Zone 7. Added the first time a manager opens the app after this update, then never again. */
+let z7Busy = false;
+async function zone7Once() { if (z7Busy || !S.cfg || S.cfg.z7 || S.canWrite === false) return; z7Busy = true; try { const old = zoneList(true).find(z => /^zone\s*7$/i.test(String(z.name).trim())); if (!old) await saveZones({ z7: { name: "Zone 7", ord: Date.now(), active: true } }); else if (old.active === false) await saveZones({ [old.id]: { active: true } }); await Data.saveCfg({ z7: 1 }); } catch (e) { console.error(e); z7Busy = false; } }
 const nextZoneName = () => { const nums = zoneList(true).map(z => +(String(z.name).match(/^Zone (\d+)$/) || [])[1] || 0); return "Zone " + (Math.max(0, ...nums) + 1); };
 VIEWS.zones = (me, mgr) => {
   const ar = LANG === "ar", all = zoneList(true), n = all.filter(z => z.active !== false).length;
