@@ -2320,6 +2320,7 @@ VIEWS.sales = (me, mgr) => {
   const sum = list => list.reduce((a, it) => { a.q += it.q; a.a += it.a; return a; }, { q: 0, a: 0 }), tAll = sum(all), tSel = sum(sel), gl = k => (ar ? GEN_AR[k] || k : k), cl = k => (ar ? CAT_AR[k] || k : k);
   const chipRow = (cur, key, opts, lab) => `<div class="row" style="gap:6px">${opts.map(k => `<button class="chip ${cur === k ? "acc" : ""}" data-${key}="${k}" style="border:0;padding:9px 14px">${lab(k)}</button>`).join("")}</div>`;
   let h = `<div class="sec"><h1>${ar ? "لوحة المبيعات" : "Sales dashboard"}</h1>${S.cfg && S.cfg.catalogDate ? `<button class="chip" data-go="stock" style="border:0">${ar ? "البحث في المخزون" : "Stock finder"} ›</button>` : ""}</div>${chipRow(p, "sp", ["y", "w", "m"], k => ({ y: ar ? "أمس" : "Yesterday", w: ar ? "آخر 7 أيام" : "Last 7 days", m: ar ? "هذا الشهر" : "This month" }[k]))}`;
+  if (mgr) h += `<button class="btn alt" id="sdPdf">${ar ? "تقرير الأداء PDF: من الافتتاح حتى أمس" : "Performance report (PDF): opening day to last night"}</button>`;
   if (!d.n) return h + `<div class="card stack"><b>${ar ? "لا توجد مبيعات لهذه الفترة بعد" : "No sales for this period yet"}</b><p class="muted small">${ar ? "تظهر الأرقام بعد رفع ملف مبيعات الأمس." : "The numbers appear once yesterday's sales file is uploaded."}</p>${mgr ? `<button class="btn" data-go="salesup">${ar ? "رفع الملف" : "Upload the file"}</button>` : ""}</div>`;
   const v = d.target ? d.sales / d.target - 1 : null, kpi = (val, lab) => `<div class="kpi"><b class="num">${val}</b><span>${lab}</span></div>`;
   h += `<div class="hero"><div class="muted small">${ar ? "المبيعات (ريال)" : "Sales (SAR)"} · ${fmtD(d.days[0].x)}${d.n > 1 ? " – " + fmtD(d.last) : ""}</div><div class="score num" style="font-size:3rem">${money(d.sales)}</div>
@@ -2369,6 +2370,7 @@ HOOKS.sales = app => {
   app.querySelectorAll("[data-sgx]").forEach(b => b.onclick = () => keepY(() => { R.g = b.dataset.sgx; R.all = false; }));
   app.querySelectorAll("[data-scx]").forEach(b => b.onclick = () => keepY(() => { R.c = b.dataset.scx; R.all = false; }));
   app.querySelectorAll("[data-model]").forEach(b => b.onclick = () => modelSheet(b.dataset.model));
+  const pf = $("#sdPdf", app); if (pf) pf.onclick = async () => { const lab = pf.textContent; pf.disabled = true; pf.textContent = LANG === "ar" ? "جارٍ التجهيز…" : "Making the report…"; try { const r = await perfReport(); await saveBlob(r.blob, r.name); } catch (e) { console.error(e); toast(e.message || String(e)); } pf.disabled = false; pf.textContent = lab; };
   const al = $("#sdAll", app); if (al) al.onclick = () => keepY(() => { R.all = !R.all; });
 };
 
@@ -2450,6 +2452,70 @@ SHEETS.safe = r => { const d = r.data, t = safeCalc(d), n2 = v => (Math.abs(v) <
     who.forEach(([id, a, b, stamp]) => { if (!id) return; tx(c, (staff(id) || {}).name || "", a, 457.7, b, 471.9, { max: 7.5 }); tx(c, id, a, 471.9, b, 486, { max: 7.5 }); if (stamp) tx(c, `${fmtD(r.date)}  ${new Date(r.editedAt || r.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`, a, 507, b, 521.5, { max: 7.5 }); });
   } }];
 };
+
+/* ===================== performance report (PDF): from the opening day to last night, built from what is saved in the app ===================== */
+function perfData(from, to) {
+  const c = dsrCfg(), days = [], miss = [], items = [], ppl = {}, pay = {}; let itemDays = 0;
+  for (let x = from; x <= to; x = addDays(x, 1)) { const r = dsrRec(x), f = salesDay(x), d = (r && r.data) || {}, zs = num(d.sales);
+    const s = zs !== null ? zs : f && f.sales != null ? f.sales : null; if (s === null) { miss.push(x); continue; }      // the closing numbers (Z reports) come first; the sales file fills a day that was not closed in the app
+    const pick = (k, fk) => { const v = num(d[k]); return v !== null ? v : f && f[fk] != null ? f[fk] : null; };
+    days.push({ x, s, t: targetSAR(x), inv: pick("inv", "inv"), units: pick("units", "units"), ret: pick("refunds", "refunds"), foot: num(d.foot) });
+    PAYK.forEach(([k, lab]) => { const v = num(d["ps_" + k]); if (v) pay[lab] = (pay[lab] || 0) + v; });
+    if (f && f.items && f.items.length) { itemDays++; f.items.forEach(it => items.push(it)); Object.entries(f.people || {}).forEach(([n, p]) => { const t = ppl[n] = ppl[n] || { u: 0, s: 0, r: 0 }; t.u += p.u; t.s += p.s; t.r += p.r || 0; }); } }
+  const sum = k => days.reduce((a, d) => a + (d[k] || 0), 0), has = k => days.filter(d => d[k] !== null), tot = { s: sum("s"), t: sum("t"), inv: sum("inv"), units: sum("units"), ret: sum("ret"), foot: sum("foot") };
+  const grp = fn => { const m = {}; items.forEach(it => { const k = fn(it), x = m[k] = m[k] || { k, q: 0, a: 0 }; x.q += it.q; x.a += it.a; }); return Object.values(m).sort((a, b) => b.a - a.a); };
+  const sizes = {}; items.forEach(it => { if (CAT(it.c) === "Shoes" && it.z) { const k = genOfItem(it) + " " + it.z; sizes[k] = (sizes[k] || 0) + it.q; } });
+  return { from, to, days, miss, tot, rate: c.rate, itemDays, retDays: has("ret").length, footDays: days.filter(d => d.foot).length, gen: grp(genOfItem), cat: grp(it => CAT(it.c)), models: topModels([{ items }]), sizes: Object.entries(sizes).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 10),
+    people: Object.entries(ppl).map(([n, p]) => ({ n, ...p })).sort((a, b) => b.s - a.s), pay: Object.entries(pay).sort((a, b) => b[1] - a[1]), itemSales: items.reduce((a, it) => a + it.a, 0) };
+}
+function perfPages(P) {
+  const st = (S.cfg && S.cfg.store) || {}, W = 595.28, H = 841.89, M = 36, INK = "#000", MUT = "#6b6b6b", LINE = "#d9d9d6", OK = "#1a7f37", BAD = "#b42318", F = "Archivo, Arial, sans-serif";
+  const dm = x => `${+x.slice(8)} ${MON[+x.slice(5, 7) - 1].slice(0, 3)}`, pc = v => (v === null || !isFinite(v) ? "–" : (v > 0 ? "+" : "") + (v * 100).toFixed(1) + "%"), sh = (a, b) => (b ? Math.round(a / b * 100) + "%" : "–"), m0 = v => (v === null || v === undefined ? "–" : Math.round(v).toLocaleString("en-US"));
+  const t = (c, s, x, y, o = {}) => { c.font = `${o.b ? "700" : "400"} ${o.z || 9}px ${F}`; c.fillStyle = o.c || INK; c.textAlign = o.a || "left"; c.textBaseline = "alphabetic"; let str = String(s); if (o.w) while (str.length > 3 && c.measureText(str).width > o.w) str = str.slice(0, -2).trimEnd() + "…"; c.fillText(str, x, y); };
+  const rule = (c, y, col = LINE) => { c.fillStyle = col; c.fillRect(M, y, W - 2 * M, 0.7); };
+  const head = (c, title, n) => { c.fillStyle = INK; c.fillRect(0, 0, W, 64); t(c, title, M, 30, { z: 17, b: 1, c: "#fff" }); t(c, `${st.name || "Store"}${st.code ? " · " + st.code : ""}  |  ${longDate(P.from)} to ${longDate(P.to)}`, M, 48, { z: 9, c: "#cfcfcf" }); t(c, `Page ${n}`, W - M, 48, { z: 9, c: "#cfcfcf", a: "right" });
+    t(c, `Made in Store Binder on ${longDate(today())}. Sales are in SAR, tax included, after returns.`, M, H - 20, { z: 7.5, c: MUT }); };
+  const sec = (c, s, y, note) => { t(c, s, M, y, { z: 12, b: 1 }); if (note) t(c, note, W - M, y, { z: 8, c: MUT, a: "right" }); rule(c, y + 6, INK); return y + 22; };
+  const kpi = (c, x, y, w, lab, val, sub, col) => { c.fillStyle = "#f4f4f2"; c.fillRect(x, y, w, 50); t(c, lab, x + 8, y + 14, { z: 7.5, c: MUT }); t(c, val, x + 8, y + 34, { z: 15, b: 1 }); if (sub) t(c, sub, x + 8, y + 45, { z: 7.5, c: col || MUT }); };
+  const bars = (c, rows, y, o = {}) => { const lw = o.lw || 150, vw = o.vw || 110, x0 = M + lw, bw = W - 2 * M - lw - vw, max = Math.max(1, ...rows.map(r => Math.max(r.v, r.t || 0))); rows.forEach(r => { t(c, r.l, M, y + 8, { z: 8.5, w: lw - 8 }); const w = Math.max(0, r.v) / max * bw; c.fillStyle = "#ececea"; c.fillRect(x0, y, bw, 10); c.fillStyle = INK; c.beginPath(); c.roundRect ? c.roundRect(x0, y, w, 10, [0, 3, 3, 0]) : c.rect(x0, y, w, 10); c.fill(); if (r.t) { c.fillStyle = BAD; c.fillRect(x0 + Math.min(1, r.t / max) * bw - 0.8, y - 2, 1.6, 14); } t(c, r.txt, W - M, y + 8, { z: 8.5, b: 1, a: "right" }); y += o.h || 16; }); return y; };
+  const table = (c, cols, rows, y, o = {}) => { let x = M; const xs = cols.map(k => { const p = x; x += k.w; return p; }); c.fillStyle = "#f4f4f2"; c.fillRect(M, y - 10, W - 2 * M, 15); cols.forEach((k, i) => t(c, k.h, k.a === "right" ? xs[i] + k.w - 4 : xs[i] + 4, y, { z: 7.5, b: 1, a: k.a })); y += 15;
+    rows.forEach(r => { cols.forEach((k, i) => { const v = r[i], cell = v && typeof v === "object" ? v : { s: v }; t(c, cell.s, k.a === "right" ? xs[i] + k.w - 4 : xs[i] + 4, y, { z: 8.5, a: k.a, b: r.bold || cell.b, c: cell.c, w: k.w - 6 }); }); rule(c, y + 4); y += o.h || 14.5; }); return y; };
+  const T0 = P.tot, vs = T0.t ? T0.s / T0.t - 1 : null, above = P.days.filter(d => d.t && d.s >= d.t).length, withT = P.days.filter(d => d.t).length, best = P.days.slice().sort((a, b) => b.s - a.s)[0], worst = P.days.slice().sort((a, b) => a.s - b.s)[0];
+  const atv = T0.inv ? T0.s / T0.inv : null, upt = T0.inv ? T0.units / T0.inv : null, c0 = dsrCfg(), retSales = P.days.filter(d => d.ret !== null).reduce((a, d) => a + d.s + d.ret, 0);
+  const pages = [];
+  pages.push({ draw(c) { head(c, "Performance report", 1); let y = 84; const w = (W - 2 * M - 24) / 4;
+      kpi(c, M, y, w, "Sales (SAR)", m0(T0.s), `${m0(T0.s * P.rate)} AED`); kpi(c, M + w + 8, y, w, "Target (SAR)", T0.t ? m0(T0.t) : "–", T0.t ? `${m0(T0.t * P.rate)} AED` : "no targets loaded"); kpi(c, M + 2 * (w + 8), y, w, "Against target", pc(vs), vs === null ? "" : `${m0(T0.s - T0.t)} SAR`, vs === null ? MUT : vs >= 0 ? OK : BAD); kpi(c, M + 3 * (w + 8), y, w, "Selling days", String(P.days.length), withT ? `${above} of ${withT} days on target` : "");
+      y += 58; kpi(c, M, y, w, "Receipts", m0(T0.inv), ""); kpi(c, M + w + 8, y, w, "Units", m0(T0.units), ""); kpi(c, M + 2 * (w + 8), y, w, "Average receipt (SAR)", m0(atv), `target ${m0(c0.atv)}`, atv !== null && atv >= c0.atv ? OK : BAD); kpi(c, M + 3 * (w + 8), y, w, "Units per receipt", upt === null ? "–" : upt.toFixed(2), `target ${c0.upt}`, upt !== null && upt >= c0.upt ? OK : BAD);
+      y = sec(c, "What stands out", y + 78);
+      const pts = [best ? `Best day: ${DOW[parseD(best.x).getDay()]} ${dm(best.x)} with ${m0(best.s)} SAR${best.t ? ` (${pc(best.s / best.t - 1)} against its target)` : ""}.` : "", worst && worst !== best ? `Lowest day: ${DOW[parseD(worst.x).getDay()]} ${dm(worst.x)} with ${m0(worst.s)} SAR${worst.t ? ` (${pc(worst.s / worst.t - 1)})` : ""}.` : "",
+        withT ? `${above} of ${withT} days reached the daily target. The period is ${pc(vs)} against target, a gap of ${m0(Math.abs(T0.s - T0.t))} SAR.` : "", atv !== null ? `Average receipt is ${m0(atv)} SAR against ${m0(c0.atv)}, and units per receipt is ${upt.toFixed(2)} against ${c0.upt}.` : "",
+        P.retDays ? `Returns were ${m0(T0.ret)} SAR over ${P.retDays} days with a figure, which is ${sh(T0.ret, retSales)} of sales before returns on those days.` : "", P.gen.length > 1 ? `${P.gen[0].k} bring ${sh(P.gen[0].a, P.itemSales)} of item sales and ${P.gen[1].k} ${sh(P.gen[1].a, P.itemSales)} (from ${P.itemDays} days with a sales file).` : ""].filter(Boolean);
+      pts.forEach(s => { t(c, "•", M, y, { z: 9 }); t(c, s, M + 10, y, { z: 9, w: W - 2 * M - 12 }); y += 14; });
+      y = sec(c, "Sales day by day", y + 14, "black bar = sales, red line = target");
+      y = bars(c, P.days.map(d => ({ l: `${DOW[parseD(d.x).getDay()]} ${dm(d.x)}`, v: d.s, t: d.t, txt: `${m0(d.s)}${d.t ? "   " + pc(d.s / d.t - 1) : ""}` })), y, { lw: 70, vw: 96, h: P.days.length > 22 ? 12 : 16 });
+      if (P.miss.length) { t(c, `No sales saved for: ${P.miss.map(dm).join(", ")}. These days are not in the totals.`, M, y + 10, { z: 8, c: BAD, w: W - 2 * M }); } } });
+  pages.push({ draw(c) { head(c, "Performance report: every day", 2); let y = sec(c, "Daily numbers", 92, "SAR");
+      const cols = [{ h: "Day", w: 74 }, { h: "Sales", w: 62, a: "right" }, { h: "Target", w: 62, a: "right" }, { h: "Vs target", w: 56, a: "right" }, { h: "Receipts", w: 50, a: "right" }, { h: "Units", w: 42, a: "right" }, { h: "Avg receipt", w: 60, a: "right" }, { h: "Units/receipt", w: 62, a: "right" }, { h: "Returns", w: 55, a: "right" }];
+      const row = (lab, d, bold) => { const v = d.t ? d.s / d.t - 1 : null; const r = [lab, m0(d.s), d.t ? m0(d.t) : "–", { s: pc(v), c: v === null ? MUT : v >= 0 ? OK : BAD, b: 1 }, m0(d.inv), m0(d.units), d.inv ? m0(d.s / d.inv) : "–", d.inv ? (d.units / d.inv).toFixed(2) : "–", d.ret === null ? "–" : m0(d.ret)]; r.bold = bold; return r; };
+      y = table(c, cols, [...P.days.map(d => row(`${DOW[parseD(d.x).getDay()]} ${dm(d.x)}`, d)), row("Total", { s: T0.s, t: T0.t, inv: T0.inv, units: T0.units, ret: P.retDays ? T0.ret : null }, true)], y, { h: P.days.length > 34 ? 12 : 14.5 });
+      if (P.pay.length && y < H - 200) { y = sec(c, "How customers paid", y + 22, "from the days closed in the app"); const pt = P.pay.reduce((a, x) => a + x[1], 0); y = bars(c, P.pay.map(([l, v]) => ({ l, v, txt: `${m0(v)}   ${sh(v, pt)}` })), y, { lw: 90 }); }
+      if (!P.footDays) t(c, "Footfall was not entered, so conversion is not in this report.", M, Math.min(y + 16, H - 40), { z: 8, c: MUT }); } });
+  if (P.itemDays) pages.push({ draw(c) { head(c, "Performance report: products", 3); const note = `from ${P.itemDays} of ${P.days.length} days (days with a sales file)`; let y = sec(c, "Men, women and kids", 92, note);
+      y = bars(c, P.gen.map(g => ({ l: g.k, v: g.a, txt: `${m0(g.a)}   ${sh(g.a, P.itemSales)}   ${g.q} units` })), y, { lw: 80, vw: 150 });
+      y = sec(c, "Categories", y + 16, note); y = bars(c, P.cat.map(g => ({ l: g.k, v: g.a, txt: `${m0(g.a)}   ${sh(g.a, P.itemSales)}   ${g.q} units` })), y, { lw: 80, vw: 150 });
+      y = sec(c, "Top 15 models", y + 16, "by units"); y = table(c, [{ h: "#", w: 22 }, { h: "Model", w: 230 }, { h: "For", w: 70 }, { h: "Units", w: 60, a: "right" }, { h: "Sales SAR", w: 80, a: "right" }, { h: "Share", w: 61, a: "right" }], P.models.slice(0, 15).map((x, i) => [i + 1, x.n, x.g, x.q, m0(x.a), sh(x.a, P.itemSales)]), y, { h: 13.5 });
+      if (P.sizes.length && y < H - 150) { y = sec(c, "Best selling shoe sizes", y + 18, "units"); const half = Math.ceil(P.sizes.length / 2); P.sizes.forEach(([k, q], i) => { const cx = M + (i < half ? 0 : (W - 2 * M) / 2), cy = y + (i % half) * 14; t(c, k, cx, cy, { z: 9 }); t(c, String(q), cx + 150, cy, { z: 9, b: 1, a: "right" }); }); } } });
+  if (P.people.length) pages.push({ draw(c) { head(c, "Performance report: team", pages.length); let y = sec(c, "Sales by team member", 92, `from ${P.itemDays} of ${P.days.length} days (days with a sales file)`); const ps = P.people.reduce((a, x) => a + x.s, 0);
+      y = bars(c, P.people.map((p, i) => ({ l: `${i + 1}  ${p.n}`, v: p.s, txt: `${m0(p.s)}   ${sh(p.s, ps)}` })), y, { lw: 150 });
+      y = table(c, [{ h: "#", w: 22 }, { h: "Name", w: 190 }, { h: "Sales SAR", w: 80, a: "right" }, { h: "Share", w: 55, a: "right" }, { h: "Units", w: 55, a: "right" }, { h: "Receipts", w: 60, a: "right" }, { h: "Avg per unit", w: 61, a: "right" }], P.people.map((p, i) => [i + 1, p.n, m0(p.s), sh(p.s, ps), p.u, p.r || "–", p.u ? m0(p.s / p.u) : "–"]), y + 18);
+      t(c, "Credit follows the sales person number on each sold line in the sales file.", M, y + 14, { z: 8, c: MUT }); } });
+  return pages;
+}
+async function perfReport() {
+  const from = closeCfg().openDate, to = addDays(today(), -1); for (let x = from.slice(0, 7) + "-01"; x <= to; x = addDays(x, 32).slice(0, 7) + "-01") await loadMonth(x.slice(0, 7)); await loadCatalog();
+  const P = perfData(from, to); if (!P.days.length) throw new Error(LANG === "ar" ? "لا توجد مبيعات محفوظة بعد." : "No sales are saved yet.");
+  return { blob: await makePdf(perfPages(P)), name: `Performance ${from} to ${to}.pdf`, P };
+}
 
 /* ===================== settings ===================== */
 const FREQS = [["daily", "Every day", "كل يوم"], ["weekly", "Every week", "كل أسبوع"], ["monthly", "Every month", "كل شهر"], ["quarterly", "Every quarter", "كل ربع سنة"], ["event", "Only when it happens", "عند الحدوث فقط"]];
