@@ -337,6 +337,9 @@ const staff = id => { const s = S.cfg && S.cfg.staff && S.cfg.staff[id]; return 
 const shortName = id => { const s = staff(id); return s ? (s.short || s.name) : (id || ""); };
 const nameId = id => { const s = staff(id); return s ? `${s.short || s.name} (${id})` : (id || ""); };   // how a person is printed on a form
 const iAmMgr = () => { const s = staff(ME); return !!s && isMgrRole(s.role); };
+/* team leads: the two managers plus the senior sales. They run the team for the day: tasks, zones, breaks, racks. Money, audit and settings stay with the managers. */
+const isLeadRole = r => isMgrRole(r) || r === "ss";
+const iAmLead = () => { const s = staff(ME); return !!s && isLeadRole(s.role); };
 const storeLine = () => { const st = (S.cfg && S.cfg.store) || {}; return [st.code, st.name].filter(Boolean).join(" - "); };
 async function pinHash(id, pin) {
   const txt = `${id}:${pin}:sb`;
@@ -1050,7 +1053,7 @@ function render() {
   if (!S.ready) { app.innerHTML = `<main><div class="card stack"><b>${T("loading")}</b>${S.slow ? `<p class="muted small">${LANG === "ar" ? "تعذّر الوصول إلى البيانات حتى الآن. ما زلنا نحاول." : "The store data can't be reached yet. Still trying."}</p>` : ""}</div></main>`; return; }
   if (!S.cfg || !S.cfg.staff) return renderSetup(app);
   if (!ME || !staff(ME)) return renderLogin(app);
-  const me = staff(ME), mgr = isMgrRole(me.role), tabs = mgr ? MGR_TABS : STAFF_TABS;
+  const me = staff(ME), mgr = isMgrRole(me.role), tabs = mgr ? MGR_TABS : isLeadRole(me.role) ? [STAFF_TABS[0], MGR_TABS[1], ...STAFF_TABS.slice(1)] : STAFF_TABS;
   if (!VIEWS[R.view]) R.view = "home";
   const st = S.cfg.store || {};
   app.innerHTML = `<div class="top"><img class="logo" src="forms/logo-w.png" alt="On"><div class="who"><b>${esc(me.short || me.name)}</b><span>${esc(L(ROLES[me.role]))} · ${esc(st.name || "")}</span></div><button class="pill" id="tpLang">${T("lang")}</button></div>
@@ -1131,17 +1134,22 @@ VIEWS.home = (me, mgr) => {
     h += `<div class="sec"><h1>${T("today")}</h1><span>${DOW[parseD(d).getDay()]} ${fmtD(d)}</span></div>
       <div class="kpis"><div class="kpi"><b class="num">${done}/${tasks.length}</b><span>${T("done")}</span></div><div class="kpi"><b class="num" style="color:${late ? "var(--bad)" : "inherit"}">${late}</b><span>${T("late")}</span></div><div class="kpi"><b class="num" style="color:${free.length ? "var(--warn)" : "inherit"}">${free.length}</b><span>${T("openTasks")}</span></div></div>
       <div class="bar"><i style="width:${tasks.length ? Math.round(done / tasks.length * 100) : 0}%"></i></div>`;
-    const ppl = staffList().filter(s => !isOff(d, s.id)).map(s => { const ts = tasks.filter(t => t.who === s.id); return { s, n: ts.length, dn: ts.filter(t => t.done).length, lt: ts.filter(t => t.late).length }; }).filter(x => x.n);
-    h += `<div class="sec"><h2>${LANG === "ar" ? "الفريق اليوم" : "The team today"}</h2><button class="btn sm soft" data-go="plan">${T("plan")}</button></div>
-      <div class="list">${ppl.map(x => `<div class="row"><div class="grow"><b>${esc(x.s.short || x.s.name)}</b><div class="bar" style="margin-top:6px"><i style="width:${Math.round(x.dn / x.n * 100)}%"></i></div></div><span class="chip num ${x.dn === x.n ? "ok" : ""}">${x.dn}/${x.n}</span>${x.lt ? `<span class="chip bad num">${x.lt} ${T("late")}</span>` : ""}</div>`).join("") || `<div class="muted">${T("nothingYet")}</div>`}</div>
-      <div class="sec"><h2>${LANG === "ar" ? "كل مهام اليوم" : "All of today's tasks"}</h2></div><div class="stack">${tasks.map(t => taskBtn(t, true)).join("")}</div>`;
+    h += teamToday(d, tasks);
   } else {
     h += `<div class="sec"><h1>${T("myTasks")}</h1><span>${DOW[parseD(d).getDay()]} ${fmtD(d)}</span></div><div class="stack">${mine.map(t => taskBtn(t)).join("") || `<div class="card muted">${T("noTasks")}</div>`}</div>`;
     if (free.length) h += `<div class="sec"><h2>${T("openTasks")}</h2></div><div class="stack">${free.map(t => taskBtn(t)).join("")}</div>`;
+    if (iAmLead()) h += teamToday(d, tasks);                 // seniors also see the whole team, like a manager
   }
   h += `<div class="sec"><h2>${T("logSomething")}</h2></div><div class="tiles">${events.map(tile).join("")}</div>`;
   return h;
 };
+function teamToday(d, tasks) {
+    let h = ""; const ppl = staffList().filter(s => !isOff(d, s.id)).map(s => { const ts = tasks.filter(t => t.who === s.id); return { s, n: ts.length, dn: ts.filter(t => t.done).length, lt: ts.filter(t => t.late).length }; }).filter(x => x.n);
+    h += `<div class="sec"><h2>${LANG === "ar" ? "الفريق اليوم" : "The team today"}</h2><button class="btn sm soft" data-go="plan">${T("plan")}</button></div>
+      <div class="list">${ppl.map(x => `<div class="row"><div class="grow"><b>${esc(x.s.short || x.s.name)}</b><div class="bar" style="margin-top:6px"><i style="width:${Math.round(x.dn / x.n * 100)}%"></i></div></div><span class="chip num ${x.dn === x.n ? "ok" : ""}">${x.dn}/${x.n}</span>${x.lt ? `<span class="chip bad num">${x.lt} ${T("late")}</span>` : ""}</div>`).join("") || `<div class="muted">${T("nothingYet")}</div>`}</div>
+      <div class="sec"><h2>${LANG === "ar" ? "كل مهام اليوم" : "All of today's tasks"}</h2></div><div class="stack">${tasks.map(t => taskBtn(t, true)).join("")}</div>`;
+    return h;
+}
 VIEWS.forms = (me, mgr) => `<h1>${T("allForms")}</h1><div class="tiles">${formsOn().filter(id => mgr || !FORMS[id].mgr).map(tile).join("")}</div>`;
 
 /* ---- records ---- */
@@ -1186,7 +1194,7 @@ function recDetail(id) {
 /* ---- plan: who does what, on any day ---- */
 VIEWS.plan = (me, mgr) => {
   const d = R.date || today(), p = planOf(d), tasks = tasksFor(d), days = Array.from({ length: 15 }, (_, i) => addDays(today(), i - 1)), ar = LANG === "ar";
-  const people = staffList(), on = people.filter(s => !isOff(d, s.id)), canT = mgr || p.taskBy === ME, canZ = mgr || p.zoneBy === ME, zl = zoneList();
+  const people = staffList(), on = people.filter(s => !isOff(d, s.id)), lead = iAmLead(), canT = lead || p.taskBy === ME, canZ = lead || p.zoneBy === ME, zl = zoneList();
   const sel = t => `<select class="in" data-who="${esc(t.key)}" aria-label="${T("assignTo")}"><option value="">${T("nobody")}</option>${on.map(s => `<option value="${esc(s.id)}" ${t.who === s.id ? "selected" : ""}>${esc(s.short || s.name)}</option>`).join("")}</select>`;
   const checks = formsOn().filter(id => splitable(FORMS[id]) && cfgForm(id).freq !== "event");
   const skipped = formsOn().filter(id => p.skip && p.skip[id]);
@@ -1195,6 +1203,7 @@ VIEWS.plan = (me, mgr) => {
     <div class="days">${days.map(x => `<button data-day="${x}" class="${x === d ? "on" : ""}"><span>${x === today() ? T("today") : (ar ? DOW_AR : DOW)[parseD(x).getDay()]}</span><b class="num">${+x.slice(8)}</b><span>${MON[+x.slice(5, 7) - 1].slice(0, 3)}</span></button>`).join("")}</div>
     <div class="row"><input class="in" type="date" id="plDate" value="${d}" style="width:auto" aria-label="${T("date")}">${canT ? `<button class="btn sm alt" id="plCopy">${ar ? "نسخ مهام اليوم السابق" : "Copy tasks from the day before"}</button>` : ""}</div>`;
   if (mgr) h += `<div class="card stack"><h3>${ar ? "من يوزّع هذا اليوم؟" : "Who does the assigning on this day?"}</h3><div class="row"><div class="field grow"><label for="plTaskBy">${ar ? "المهام (كل شيء عدا المناطق)" : "Tasks (everything except zones)"}</label>${dele("plTaskBy", p.taskBy)}</div><div class="field grow"><label for="plZoneBy">${ar ? "المناطق" : "Zones"}</label>${dele("plZoneBy", p.zoneBy)}</div></div></div>`;
+  else if (lead) h += "";
   else if (!canT && !canZ) h += `<div class="card muted">${ar ? "لست مكلفاً بالتوزيع في هذا اليوم." : "You are not assigning anything on this day."}</div>`;
   else h += `<div class="banner" style="background:var(--accent-soft);color:var(--accent);border-color:var(--accent)">${ar ? "كلّفك المدير بتوزيع: " : "The manager asked you to assign: "}<b>${[canT ? (ar ? "المهام" : "tasks") : "", canZ ? (ar ? "المناطق" : "zones") : ""].filter(Boolean).join(ar ? " و" : " and ")}</b></div>`;
   if (canT) h += `<div class="sec"><h2>${T("onDuty")}</h2><span class="num">${on.length}/${people.length}</span></div>
@@ -1335,7 +1344,7 @@ HOOKS.review = app => {
 /* ---- more ---- */
 VIEWS.more = (me, mgr) => {
   const link = (v, label, sub) => `<button class="task" data-go="${v}"><span class="grow"><b>${label}</b>${sub ? `<small>${sub}</small>` : ""}</span>${ICON.chev}</button>`;
-  return `<h1>${T("more")}</h1><div class="stack">${mgr ? link("audit", T("audit"), LANG === "ar" ? "31 سؤالاً ودرجة فورية" : "The 31 audit questions and an instant score") + link("binder", T("binder"), LANG === "ar" ? "هل كل شيء مطبوع ومحفوظ؟" : "Is everything printed and filed?") + link("review", T("review"), LANG === "ar" ? "تأكيد المدير الأسبوعي" : "The manager's weekly sign-off") + link("rota", LANG === "ar" ? "جدول الدوام الأسبوعي" : "Weekly rota", LANG === "ar" ? "صباحي ومسائي، من الأحد إلى السبت" : "AM and PM shifts, Sunday to Saturday") + link("safe", LANG === "ar" ? "محتوى الخزنة اليومي" : "Daily safe content", LANG === "ar" ? "عدّ النقد، المفاتيح، التسليم، ثم الطباعة" : "Cash count, keys, handover, then print") + link("close", LANG === "ar" ? "إغلاق اليوم" : "Close the day", LANG === "ar" ? "تقارير Z، الشبكة، النقد، التقرير والملفات" : "Z reports, card machine, cash, the report and the online files") + link("sales", LANG === "ar" ? "لوحة المبيعات" : "Sales dashboard", LANG === "ar" ? "المبيعات، الأكثر مبيعاً، الفريق" : "Sales, top sellers, team") + link("callbacks", LANG === "ar" ? "قائمة الاتصال بالعملاء" : "Customer call-back list", LANG === "ar" ? "عملاء ينتظرون وصول طلبهم" : "Customers waiting for their item to arrive") + link("breaks", LANG === "ar" ? "الاستراحات" : "Breaks", LANG === "ar" ? "ساعة لكل بائع، اختر وقتك" : "One hour each. Pick your time") + link("racks", LANG === "ar" ? "رفوف المخزن" : "Back of house racks", LANG === "ar" ? "رف واحد لكل بائع يومياً، بالدور" : "One rack per sales person per day, going round") + link("stock", LANG === "ar" ? "البحث في المخزون" : "Stock finder", LANG === "ar" ? "أي المقاسات متوفرة لكل موديل" : "Which sizes we have of each model") + link("salesup", LANG === "ar" ? "ملف مبيعات الأمس" : "Yesterday's sales file", LANG === "ar" ? "رفع يومي، مبيعات كل بائع، وأصناف الجرد" : "Daily upload, sales per person, and the stock check items") + link("dsr", LANG === "ar" ? "تقرير المبيعات اليومي" : "Daily Sales Report", LANG === "ar" ? "أدخل أرقام الإغلاق واحصل على الملخص" : "Enter the closing figures and get the summary") + link("budget", LANG === "ar" ? "الأهداف اليومية" : "Budget", LANG === "ar" ? "ارفع أهداف الشهر مسبقاً" : "Load the month's daily budget in advance") + link("requests", LANG === "ar" ? "طلب التزويد" : "Replenishment request", LANG === "ar" ? "ما طلبه العملاء ولم يتوفر" : "What customers asked for and we did not have") + link("zones", LANG === "ar" ? "إعداد المناطق" : "Zone set-up", LANG === "ar" ? "عدد المناطق وأسماؤها" : "How many zones the store has, and their names") + link("records", T("records")) + link("config", T("config"), LANG === "ar" ? "المتجر، الفريق، الجدول" : "Store, team, schedule") : link("breaks", LANG === "ar" ? "الاستراحات" : "Breaks", LANG === "ar" ? "ساعة واحدة، اختر وقتك" : "One hour. Pick your time") + link("racks", LANG === "ar" ? "رفوف المخزن" : "Back of house racks", LANG === "ar" ? "رف واحد لكل بائع يومياً" : "One rack each, every day") + link("rota", LANG === "ar" ? "جدول الدوام الأسبوعي" : "Weekly rota") + link("sales", LANG === "ar" ? "لوحة المبيعات" : "Sales dashboard") + (S.cfg && S.cfg.catalogDate ? link("stock", LANG === "ar" ? "البحث في المخزون" : "Stock finder") : "")}
+  return `<h1>${T("more")}</h1><div class="stack">${mgr ? link("audit", T("audit"), LANG === "ar" ? "31 سؤالاً ودرجة فورية" : "The 31 audit questions and an instant score") + link("binder", T("binder"), LANG === "ar" ? "هل كل شيء مطبوع ومحفوظ؟" : "Is everything printed and filed?") + link("review", T("review"), LANG === "ar" ? "تأكيد المدير الأسبوعي" : "The manager's weekly sign-off") + link("rota", LANG === "ar" ? "جدول الدوام الأسبوعي" : "Weekly rota", LANG === "ar" ? "صباحي ومسائي، من الأحد إلى السبت" : "AM and PM shifts, Sunday to Saturday") + link("safe", LANG === "ar" ? "محتوى الخزنة اليومي" : "Daily safe content", LANG === "ar" ? "عدّ النقد، المفاتيح، التسليم، ثم الطباعة" : "Cash count, keys, handover, then print") + link("close", LANG === "ar" ? "إغلاق اليوم" : "Close the day", LANG === "ar" ? "تقارير Z، الشبكة، النقد، التقرير والملفات" : "Z reports, card machine, cash, the report and the online files") + link("sales", LANG === "ar" ? "لوحة المبيعات" : "Sales dashboard", LANG === "ar" ? "المبيعات، الأكثر مبيعاً، الفريق" : "Sales, top sellers, team") + link("callbacks", LANG === "ar" ? "قائمة الاتصال بالعملاء" : "Customer call-back list", LANG === "ar" ? "عملاء ينتظرون وصول طلبهم" : "Customers waiting for their item to arrive") + link("breaks", LANG === "ar" ? "الاستراحات" : "Breaks", LANG === "ar" ? "اختر وقتك، أو نظّم استراحات الفريق" : "Pick your time, or set the team's breaks") + link("racks", LANG === "ar" ? "رفوف المخزن" : "Back of house racks", LANG === "ar" ? "رف واحد لكل بائع يومياً، بالدور" : "One rack per sales person per day, going round") + link("stock", LANG === "ar" ? "البحث في المخزون" : "Stock finder", LANG === "ar" ? "أي المقاسات متوفرة لكل موديل" : "Which sizes we have of each model") + link("salesup", LANG === "ar" ? "ملف مبيعات الأمس" : "Yesterday's sales file", LANG === "ar" ? "رفع يومي، مبيعات كل بائع، وأصناف الجرد" : "Daily upload, sales per person, and the stock check items") + link("dsr", LANG === "ar" ? "تقرير المبيعات اليومي" : "Daily Sales Report", LANG === "ar" ? "أدخل أرقام الإغلاق واحصل على الملخص" : "Enter the closing figures and get the summary") + link("budget", LANG === "ar" ? "الأهداف اليومية" : "Budget", LANG === "ar" ? "ارفع أهداف الشهر مسبقاً" : "Load the month's daily budget in advance") + link("requests", LANG === "ar" ? "طلب التزويد" : "Replenishment request", LANG === "ar" ? "ما طلبه العملاء ولم يتوفر" : "What customers asked for and we did not have") + link("zones", LANG === "ar" ? "إعداد المناطق" : "Zone set-up", LANG === "ar" ? "عدد المناطق وأسماؤها" : "How many zones the store has, and their names") + link("records", T("records")) + link("config", T("config"), LANG === "ar" ? "المتجر، الفريق، الجدول" : "Store, team, schedule") : link("breaks", LANG === "ar" ? "الاستراحات" : "Breaks", LANG === "ar" ? "اختر وقت استراحتك" : "Pick your break time") + link("racks", LANG === "ar" ? "رفوف المخزن" : "Back of house racks", LANG === "ar" ? "رف واحد لكل بائع يومياً" : "One rack each, every day") + link("rota", LANG === "ar" ? "جدول الدوام الأسبوعي" : "Weekly rota") + link("sales", LANG === "ar" ? "لوحة المبيعات" : "Sales dashboard") + (S.cfg && S.cfg.catalogDate ? link("stock", LANG === "ar" ? "البحث في المخزون" : "Stock finder") : "")}
     ${mgr && !REAL ? `<div class="card stack"><b>${T("viewAs")}</b><select class="in" id="mrAs"><option value="">—</option>${staffList().filter(s => s.id !== ME).map(s => `<option value="${esc(s.id)}">${esc(s.short || s.name)} · ${esc(L(ROLES[s.role]))}</option>`).join("")}</select></div>` : ""}
     <button class="btn alt" id="mrPin">${LANG === "ar" ? "تغيير الرقم السري" : "Change my PIN"}</button><button class="btn alt" id="mrOut">${T("signOut")}</button></div>`;
 };
@@ -1871,8 +1880,12 @@ function zScanSheet(date, onUse) {
 }
 const PAY_LABEL = { cash: "Cash", mada: "Mada", visa: "Visa", mc: "Master", amex: "AMEX", tabby: "Tabby", tamara: "Tamara", other: "Others" };
 
-/* ===================== breaks: one hour each. Sales pick a free hour inside their shift, first come first served. Managers can change anything. ===================== */
+/* ===================== breaks. Sales pick a free slot inside their shift, first come first served.
+   The managers and the seniors can change anything: who, when, and how long. ===================== */
 const BRK_ROLES = ["ss", "sa"];                     // store manager, deputy and stock controller are not on the break table
+const BRK_LENS = [10, 15, 20, 30, 45, 60, 90];
+const brkLen = () => +((S.cfg && S.cfg.brkLen) || 30);          // the normal length of a break, in minutes
+const lenOf = p => +(p.len || 60);                              // breaks saved before lengths existed were one hour
 S.brk = S.brk || {}; const brkSubs = {};
 const brkOf = date => S.brk[date] || { date, picks: {}, extra: [] };
 function brkWatch(date) {
@@ -1880,55 +1893,64 @@ function brkWatch(date) {
   if (S.mode === "cloud") DB.doc("brk/" + date).onSnapshot(s => { S.brk[date] = s.exists ? clone(s.data()) : { date, picks: {}, extra: [] }; notify(); }, e => console.error("brk", e));
   else { try { const all = JSON.parse(localStorage.getItem("sb-brk") || "{}"); if (all[date]) S.brk[date] = all[date]; } catch (e) {} }
 }
-/* every change is checked against the newest copy on the server, so two people can never get the same hour */
+/* every change is checked against the newest copy on the server, so two people can never get the same time */
 async function brkTx(date, fn) {
   if (S.mode === "cloud") { const fs = firebase.firestore(), ref = fs.doc("brk/" + date);
     await fs.runTransaction(async tx => { const s = await tx.get(ref), d = s.exists ? s.data() : { date, picks: {}, extra: [] }; d.picks = d.picks || {}; d.extra = d.extra || []; fn(d); tx.set(ref, JSON.parse(JSON.stringify(d))); }); }
   else { const d = clone(brkOf(date)); d.picks = d.picks || {}; d.extra = d.extra || []; fn(d); S.brk[date] = d; try { const all = JSON.parse(localStorage.getItem("sb-brk") || "{}"); all[date] = d; localStorage.setItem("sb-brk", JSON.stringify(all)); } catch (e) {} notify(); }
 }
-const hm = t => { const m = String(t).match(/(\d{1,2}):(\d{2})/); return m ? +m[1] * 60 + +m[2] : null; }, hmS = n => `${pad2(Math.floor(n / 60) % 24)}:${pad2(n % 60)}`, brkSpan = t => `${t} – ${hmS(hm(t) + 60)}`;
-/* the hours a shift can take a break in: from one hour after it starts, ending at least one hour before it finishes */
-function brkSlots(date, sh) { const st = shiftTime(date, sh), p = st.split("-").map(x => hm(x)); if (p.length !== 2 || p[0] === null || p[1] === null) return []; let [a, b] = p; if (b <= a) b += 1440; const out = []; for (let t = a + 60; t + 60 <= b - 60; t += 60) out.push(hmS(t)); return out; }
+const hm = t => { const m = String(t).match(/(\d{1,2}):(\d{2})/); return m ? +m[1] * 60 + +m[2] : null; }, hmS = n => `${pad2(Math.floor(n / 60) % 24)}:${pad2(n % 60)}`, brkSpan = (t, len) => `${t} – ${hmS(hm(t) + (len || brkLen()))}`;
+const dayMin = t => { const x = hm(t); return x < 300 ? x + 1440 : x; };                    // the working day runs from 05:00, so 00:30 comes after 23:30
+const brkClash = (d, t, len, except) => Object.entries(d.picks || {}).some(([id, p]) => id !== except && dayMin(p.t) < dayMin(t) + len && dayMin(t) < dayMin(p.t) + lenOf(p));
+/* the times a shift can take a break at: from one hour after it starts, ending at least one hour before it finishes */
+function brkSlots(date, sh, len = brkLen()) { const st = shiftTime(date, sh), p = st.split("-").map(x => hm(x)); if (p.length !== 2 || p[0] === null || p[1] === null) return []; let [a, b] = p; if (b <= a) b += 1440; const out = []; for (let t = a + 60; t + len <= b - 60; t += len) out.push(hmS(t)); return out; }
 const brkTeam = date => staffList().filter(s => BRK_ROLES.includes(s.role) && !isOff(date, s.id) && ["AM", "PM"].includes(shiftOf(date, s.id)));
-const brkSort = (a, b) => ((hm(a) + 1440 - 300) % 1440) - ((hm(b) + 1440 - 300) % 1440);      // the day runs from 05:00, so 00:00 comes last
-VIEWS.breaks = (me, mgr) => {
-  const ar = LANG === "ar", td = today(), date = R.date || td, doc = brkOf(date), team = brkTeam(date), mine = team.find(s => s.id === ME), mySh = mine ? shiftOf(date, ME) : "", mySlots = mine ? brkSlots(date, mySh) : [];
+const brkSort = (a, b) => dayMin(a) - dayMin(b);
+VIEWS.breaks = (me, mgr0) => {
+  const ar = LANG === "ar", mgr = iAmLead(), td = today(), date = R.date || td, doc = brkOf(date), L0 = brkLen(), team = brkTeam(date), mine = team.find(s => s.id === ME), mySh = mine ? shiftOf(date, ME) : "", mySlots = mine ? brkSlots(date, mySh) : [];
   const am = brkSlots(date, "AM"), pm = brkSlots(date, "PM"), times = [...new Set([...am, ...pm, ...(doc.extra || []), ...Object.values(doc.picks || {}).map(p => p.t)])].sort(brkSort);
-  const who = t => Object.entries(doc.picks || {}).filter(([, p]) => p.t === t).map(([id]) => id), nm = id => { const s = staff(id); return s ? esc(s.short || s.name) : esc(id); }, myT = doc.picks && doc.picks[ME] ? doc.picks[ME].t : null;
+  const who = t => Object.entries(doc.picks || {}).filter(([, p]) => p.t === t), nm = id => { const s = staff(id); return s ? esc(s.short || s.name) : esc(id); }, myP = (doc.picks || {})[ME], min = n => `${n} ${ar ? "د" : "min"}`;
   const left = team.filter(s => !(doc.picks || {})[s.id]), canPick = !mgr && mine && date >= td;
   let h = `<div class="sec"><h1>${ar ? "الاستراحات" : "Breaks"}</h1><span class="num">${team.length - left.length}/${team.length}</span></div>
     <div class="row" style="gap:6px">${[td, addDays(td, 1)].map((d, i) => `<button class="chip ${date === d ? "acc" : ""}" data-bd="${d}" style="border:0;padding:9px 14px">${i ? (ar ? "غداً" : "Tomorrow") : (ar ? "اليوم" : "Today")} · ${DOW[parseD(d).getDay()]}</button>`).join("")}${mgr ? `<input class="in num" type="date" id="bkDate" value="${date}" style="width:auto;flex:1;min-width:140px">` : ""}</div>
-    <p class="muted small">${mgr ? (ar ? "كل استراحة ساعة. البائعون يختارون ساعة فارغة ضمن دوامهم. أنت تستطيع إضافة أي شخص لأي وقت، حتى شخصين في نفس الساعة، وإضافة وقت جديد." : "Each break is one hour. Sales pick a free hour inside their shift. You can put anyone at any time, even two people in the same hour, and add a new time.") : (ar ? "كل استراحة ساعة. اختر ساعة فارغة ضمن دوامك. الأسبق يأخذها." : "Each break is one hour. Pick a free hour inside your shift. First come, first served.")}</p>`;
+    <p class="muted small">${mgr ? (ar ? `الاستراحة العادية ${L0} دقيقة. البائعون يختارون وقتاً فارغاً ضمن دوامهم. أنت تستطيع وضع أي شخص في أي وقت، وتغيير مدة استراحته، ووضع شخصين في نفس الوقت.` : `A normal break is ${L0} minutes. Sales pick a free time inside their shift. You can put anyone at any time, change how long their break is, and put two people at the same time.`) : (ar ? `الاستراحة ${L0} دقيقة. اختر وقتاً فارغاً ضمن دوامك. الأسبق يأخذه.` : `A break is ${L0} minutes. Pick a free time inside your shift. First come, first served.`)}</p>`;
+  if (mgr) h += `<div class="card row"><label class="grow" for="bkLen">${ar ? "مدة الاستراحة العادية" : "Normal break length"}</label><select class="in" id="bkLen" style="width:auto">${BRK_LENS.map(n => `<option value="${n}" ${n === L0 ? "selected" : ""}>${min(n)}</option>`).join("")}</select></div>`;
   if (!team.length) return h + `<div class="card muted">${ar ? "لا يوجد بائعون في جدول الدوام لهذا اليوم." : "No sales people are on the rota for this day."}</div>`;
   if (!mgr && !mine) h += `<div class="banner">${ar ? "لست ضمن جدول الاستراحات لهذا اليوم." : "You are not on the break table for this day."}</div>`;
-  if (canPick) h += myT ? `<div class="card row" style="border-inline-start:6px solid var(--ok)"><span class="grow"><b>${ar ? "استراحتك" : "Your break"}</b><div class="num" style="font-size:1.4rem;font-weight:800">${brkSpan(myT)}</div></span><button class="btn sm alt" data-brel="${esc(ME)}">${ar ? "إلغاء" : "Give it back"}</button></div>` : `<div class="banner">${ar ? "لم تختر استراحتك بعد. دوامك" : "You have not picked a break yet. Your shift:"} <b>${mySh} ${esc(shiftTime(date, mySh))}</b></div>`;
-  h += `<div class="card" style="padding:4px 12px">${times.map(t => { const ids = who(t), tags = [am.includes(t) ? "AM" : "", pm.includes(t) ? "PM" : ""].filter(Boolean).join(" · ") || (ar ? "وقت مضاف" : "added time"), free = !ids.length, forMe = mySlots.includes(t);
-      return `<div class="row" style="padding:12px 0;border-top:1px solid var(--line, #ddd);align-items:center;flex-wrap:wrap;position:relative"><span style="min-width:112px"><b class="num">${brkSpan(t)}</b><div class="small muted">${tags}</div></span>
-        <span class="grow row" style="gap:6px;flex-wrap:wrap;min-width:0">${ids.map(id => `<span class="chip ${id === ME ? "acc" : ""}" style="font-weight:700">${nm(id)}${mgr ? ` <button data-brel="${esc(id)}" aria-label="remove" style="border:0;background:none;color:inherit;font-weight:800;cursor:pointer;padding:4px 2px 4px 8px;font-size:1rem">✕</button>` : ""}</span>`).join("") || `<span class="muted small">${ar ? "فارغ" : "free"}</span>`}</span>
-        ${mgr ? `<select class="in" data-badd="${t}" aria-label="add" style="width:auto;flex:0 0 96px;padding:8px"><option value="">+ ${ar ? "إضافة" : "Add"}</option>${team.filter(s => !ids.includes(s.id)).map(s => `<option value="${esc(s.id)}">${esc(s.short || s.name)} (${shiftOf(date, s.id)})${(doc.picks || {})[s.id] ? " ↻" : ""}</option>`).join("")}</select>${free && (doc.extra || []).includes(t) ? `<button class="btn sm alt" data-bxdel="${t}">✕</button>` : ""}`
-          : canPick && free && forMe ? `<button class="btn sm" data-bpick="${t}">${myT ? (ar ? "انقل هنا" : "Move here") : (ar ? "اختر" : "Pick")}</button>` : ""}</div>`; }).join("")}</div>`;
-  if (mgr) h += `<div class="card stack"><b>${ar ? "إضافة وقت آخر" : "Add another time"}</b><div class="row"><input class="in num grow" type="time" id="bkNew" step="900"><button class="btn sm" id="bkAdd">${T("add")}</button></div><p class="small muted">${ar ? "مثلاً 18:30. الاستراحة ساعة من هذا الوقت." : "For example 18:30. The break is one hour from that time."}</p></div>`;
+  if (myP) h += `<div class="card row" style="border-inline-start:6px solid var(--ok)"><span class="grow"><b>${ar ? "استراحتك" : "Your break"}</b><div class="num" style="font-size:1.4rem;font-weight:800">${brkSpan(myP.t, lenOf(myP))}</div><div class="small muted">${min(lenOf(myP))}</div></span>${canPick ? `<button class="btn sm alt" data-brel="${esc(ME)}">${ar ? "إلغاء" : "Give it back"}</button>` : ""}</div>`;
+  else if (canPick) h += `<div class="banner">${ar ? "لم تختر استراحتك بعد. دوامك" : "You have not picked a break yet. Your shift:"} <b>${mySh} ${esc(shiftTime(date, mySh))}</b></div>`;
+  h += `<div class="card" style="padding:4px 12px">${times.map(t => { const ps = who(t), ids = ps.map(x => x[0]), tags = [am.includes(t) ? "AM" : "", pm.includes(t) ? "PM" : ""].filter(Boolean).join(" · ") || (ar ? "وقت مضاف" : "added time"), free = !brkClash(doc, t, L0, ME), forMe = mySlots.includes(t);
+      if (!mgr && !ps.length && !forMe) return "";                 // sales only see the times of their own shift, plus the ones already taken
+      return `<div class="row" style="padding:10px 0;border-top:1px solid var(--line, #ddd);align-items:center;flex-wrap:wrap"><span style="min-width:112px"><b class="num">${brkSpan(t, ps.length ? Math.max(...ps.map(x => lenOf(x[1]))) : L0)}</b><div class="small muted">${tags}</div></span>
+        <span class="row" style="gap:6px;flex-wrap:wrap;min-width:0;flex:1 1 90px">${ps.map(([id, p]) => `<span class="chip ${id === ME ? "acc" : ""}" style="font-weight:700">${nm(id)}${lenOf(p) !== L0 && !mgr ? ` · ${min(lenOf(p))}` : ""}${mgr ? ` <select data-blen="${esc(id)}" aria-label="length" style="border:0;background:none;color:inherit;font:inherit;font-weight:400;padding:0 2px">${[...new Set([...BRK_LENS, lenOf(p)])].sort((a, b) => a - b).map(n => `<option value="${n}" ${n === lenOf(p) ? "selected" : ""}>${n}′</option>`).join("")}</select><button data-brel="${esc(id)}" aria-label="remove" style="border:0;background:none;color:inherit;font-weight:800;cursor:pointer;padding:4px 2px 4px 6px;font-size:1rem">✕</button>` : ""}</span>`).join("") || `<span class="muted small">${free || mgr ? (ar ? "فارغ" : "free") : (ar ? "مشغول" : "busy")}</span>`}</span>
+        ${mgr ? `<select class="in" data-badd="${t}" aria-label="add" style="${ps.length ? "flex:0 0 100%;padding:8px;margin-top:6px" : "width:92px;min-width:0;flex:0 0 92px;padding:8px;margin-inline-start:auto"}"><option value="">+ ${ar ? "إضافة" : "Add"}</option>${team.filter(s => !ids.includes(s.id)).map(s => `<option value="${esc(s.id)}">${esc(s.short || s.name)} (${shiftOf(date, s.id)})${(doc.picks || {})[s.id] ? " ↻" : ""}</option>`).join("")}</select>${!ps.length && (doc.extra || []).includes(t) ? `<button class="btn sm alt" data-bxdel="${t}">✕</button>` : ""}`
+          : canPick && free && forMe && !ps.length ? `<button class="btn sm" data-bpick="${t}">${myP ? (ar ? "انقل هنا" : "Move here") : (ar ? "اختر" : "Pick")}</button>` : ""}</div>`; }).join("")}</div>`;
+  if (mgr) h += `<div class="card stack"><b>${ar ? "إضافة وقت آخر" : "Add another time"}</b><div class="row"><input class="in num grow" type="time" id="bkNew" step="300"><button class="btn sm" id="bkAdd">${T("add")}</button></div><p class="small muted">${ar ? "أي وقت بالضبط، مثلاً 18:20. ثم أضف الشخص واختر مدة استراحته." : "Any exact time, for example 18:20. Then add the person and choose how long their break is."}</p></div>`;
   if (left.length) h += `<div class="sec"><h2>${ar ? "لم يختاروا بعد" : "No break yet"}</h2><span class="num">${left.length}</span></div><div class="card row" style="gap:6px">${left.map(s => `<span class="chip">${esc(s.short || s.name)} <span class="muted">${shiftOf(date, s.id)}</span></span>`).join("")}</div>`;
   return h;
 };
 HOOKS.breaks = app => {
-  const ar = LANG === "ar", date = R.date || today(), mgr = iAmMgr(); brkWatch(date);
+  const ar = LANG === "ar", date = R.date || today(), mgr = iAmLead(), L0 = brkLen(); brkWatch(date);
   const run = async fn => { try { await brkTx(date, fn); } catch (e) { if (!e.brk) console.error(e); toast(e.brk ? e.message : (ar ? "تعذر الحفظ. حاول مرة أخرى." : "Could not save. Try again.")); } if (S.mode !== "cloud") render(); };
-  const taken = () => Object.assign(new Error(ar ? "سبقك أحدهم إلى هذه الساعة. اختر غيرها." : "Someone just took that hour. Pick another one."), { brk: 1 });
+  const taken = () => Object.assign(new Error(ar ? "سبقك أحدهم إلى هذا الوقت. اختر غيره." : "Someone just took that time. Pick another one."), { brk: 1 });
   app.querySelectorAll("[data-bd]").forEach(b => b.onclick = () => { R.date = b.dataset.bd; render(); });
   const di = $("#bkDate", app); if (di) di.onchange = () => { if (di.value) { R.date = di.value; render(); } };
-  app.querySelectorAll("[data-bpick]").forEach(b => b.onclick = () => { const t = b.dataset.bpick; b.disabled = true; run(d => { if (Object.entries(d.picks).some(([id, p]) => p.t === t && id !== ME)) throw taken(); d.picks[ME] = { t, by: ME, at: Date.now() }; }); });
+  app.querySelectorAll("[data-bpick]").forEach(b => b.onclick = () => { const t = b.dataset.bpick; b.disabled = true; run(d => { if (brkClash(d, t, L0, ME)) throw taken(); d.picks[ME] = { t, len: L0, by: ME, at: Date.now() }; }); });
   app.querySelectorAll("[data-brel]").forEach(b => b.onclick = () => { const id = b.dataset.brel; if (!mgr && id !== ME) return; run(d => { delete d.picks[id]; }); });
-  app.querySelectorAll("[data-badd]").forEach(s => s.onchange = () => { const id = s.value, t = s.dataset.badd; if (id && mgr) run(d => { d.picks[id] = { t, by: ME, at: Date.now() }; }); });
+  if (!mgr) return;
+  app.querySelectorAll("[data-badd]").forEach(s => s.onchange = () => { const id = s.value, t = s.dataset.badd; if (id) run(d => { d.picks[id] = { t, len: L0, by: ME, at: Date.now() }; }); });
+  app.querySelectorAll("[data-blen]").forEach(s => s.onchange = () => run(d => { if (d.picks[s.dataset.blen]) d.picks[s.dataset.blen].len = +s.value; }));
   app.querySelectorAll("[data-bxdel]").forEach(b => b.onclick = () => run(d => { d.extra = (d.extra || []).filter(x => x !== b.dataset.bxdel); }));
   const add = $("#bkAdd", app); if (add) add.onclick = () => { const v = $("#bkNew", app).value; if (hm(v) === null) return; const t = hmS(hm(v)); run(d => { if (!d.extra.includes(t)) d.extra.push(t); }); };
+  const ln = $("#bkLen", app); if (ln) ln.onchange = async () => { await Data.saveCfg({ brkLen: +ln.value }); toast(T("saved")); render(); };
 };
-/* home page: your break today, or a nudge to pick one */
-function brkCard(me, mgr) {
-  const d = today(), ar = LANG === "ar"; brkWatch(d); const team = brkTeam(d), doc = brkOf(d), p = (doc.picks || {})[ME];
-  if (mgr) return team.length ? `<button class="task" data-go="breaks"><span class="grow"><b>${ar ? "استراحات اليوم" : "Breaks today"}</b><small>${team.filter(s => (doc.picks || {})[s.id]).length} ${ar ? "من" : "of"} ${team.length} ${ar ? "اختاروا" : "picked"}</small></span>${ICON.chev}</button>` : "";
-  if (!team.some(s => s.id === ME)) return "";
-  return p ? `<button class="task" data-go="breaks"><span class="grow"><b>${ar ? "استراحتك اليوم" : "Your break today"}</b><small class="num">${brkSpan(p.t)}</small></span>${ICON.chev}</button>` : `<button class="task due" data-go="breaks"><span class="grow"><b>${ar ? "اختر استراحتك" : "Pick your break"}</b><small>${ar ? "ساعة واحدة، الأسبق يختار أولاً" : "One hour. First come, first served"}</small></span>${ICON.chev}</button>`;
+/* home page: your break today, or a nudge to pick one; plus the team count for the people who manage it */
+function brkCard(me, mgr0) {
+  const d = today(), ar = LANG === "ar", mgr = iAmLead(); brkWatch(d); const team = brkTeam(d), doc = brkOf(d), p = (doc.picks || {})[ME], inTeam = team.some(s => s.id === ME); let h = "";
+  if (p) h += `<button class="task" data-go="breaks"><span class="grow"><b>${ar ? "استراحتك اليوم" : "Your break today"}</b><small class="num">${brkSpan(p.t, lenOf(p))}</small></span>${ICON.chev}</button>`;
+  else if (inTeam) h += `<button class="task due" data-go="breaks"><span class="grow"><b>${ar ? "اختر استراحتك" : "Pick your break"}</b><small>${brkLen()} ${ar ? "دقيقة، الأسبق يختار أولاً" : "minutes. First come, first served"}</small></span>${ICON.chev}</button>`;
+  if (mgr && team.length) h += `<button class="task" data-go="breaks"><span class="grow"><b>${ar ? "استراحات الفريق اليوم" : "Team breaks today"}</b><small>${team.filter(s => (doc.picks || {})[s.id]).length} ${ar ? "من" : "of"} ${team.length} ${ar ? "اختاروا" : "picked"}</small></span>${ICON.chev}</button>`;
+  return h;
 }
 
 /* ===================== back of house shoe racks: one rack per sales person per working day, going round all racks without stopping ===================== */
@@ -1982,8 +2004,8 @@ function rackReady(date) {
   const d = S.rack[date]; if (known && !iAmMgr() && rackTeam(date).some(s => s.id === ME) && !d.a[ME] && !(d.out || []).includes(ME) && !rackMaking[date + ME]) { rackMaking[date + ME] = true; rackTx(date, cur => cur && !cur.a[ME] ? rackGive(Object.assign(cur, { skip: cur.skip || [] }), [ME]) : null).catch(e => { console.error(e); rackMaking[date + ME] = false; }); }
 }
 const rackName = (r, ar) => `${RACKS[r].id} · ${ar ? RACK_G[RACKS[r].g][1] : RACK_G[RACKS[r].g][0]}`;
-VIEWS.racks = (me, mgr) => {
-  const ar = LANG === "ar", td = today(), date = R.date || td; rackReady(date); const d = S.rack[date], mine = d && d.a[ME], nm = id => { const s = staff(id); return s ? esc(s.short || s.name) : esc(id); };
+VIEWS.racks = (me, mgr0) => {
+  const ar = LANG === "ar", mgr = iAmLead(), td = today(), date = R.date || td; rackReady(date); const d = S.rack[date], mine = d && d.a[ME], nm = id => { const s = staff(id); return s ? esc(s.short || s.name) : esc(id); };
   let h = `<div class="sec"><h1>${ar ? "رفوف المخزن" : "Back of house racks"}</h1>${d ? `<span class="num">${Object.values(d.a).filter(x => x.done).length}/${Object.keys(d.a).length}</span>` : ""}</div>
     <div class="row" style="gap:6px">${[td, addDays(td, -1)].map((x, i) => `<button class="chip ${date === x ? "acc" : ""}" data-rd="${x}" style="border:0;padding:9px 14px">${i ? (ar ? "أمس" : "Yesterday") : (ar ? "اليوم" : "Today")} · ${DOW[parseD(x).getDay()]}</button>`).join("")}</div>
     <p class="muted small">${ar ? "كل بائع يرتب رفاً واحداً في اليوم. الرفوف تدور بالترتيب، وعند انتهاء الجولة تبدأ جولة جديدة. الرف الذي لم يُنجز يُعطى أولاً في اليوم التالي." : "Each sales person organises one rack a day. The racks go round in order, and when a round ends the next one starts. A rack that was not finished is given out first the next day."}</p>`;
@@ -2003,7 +2025,7 @@ VIEWS.racks = (me, mgr) => {
   return h + `<details class="card"><summary>${ar ? "كل الرفوف" : "All 43 racks"}</summary><table class="t" style="margin-top:8px">${RACKS.map(r => `<tr><td class="num"><b>${r.id}</b></td><td>${r.p.map(esc).join(" · ")}<div class="small muted">${ar ? RACK_G[r.g][1] : RACK_G[r.g][0]}</div></td></tr>`).join("")}</table></details>`;
 };
 HOOKS.racks = app => {
-  const ar = LANG === "ar", date = R.date || today(), mgr = iAmMgr();
+  const ar = LANG === "ar", date = R.date || today(), mgr = iAmLead();
   const run = async fn => { try { await rackTx(date, cur => (cur ? (fn(cur), cur) : null)); } catch (e) { console.error(e); toast(ar ? "تعذر الحفظ. حاول مرة أخرى." : "Could not save. Try again."); } if (S.mode !== "cloud") render(); };
   app.querySelectorAll("[data-rd]").forEach(b => b.onclick = () => { R.date = b.dataset.rd; render(); });
   app.querySelectorAll("[data-rdone]").forEach(b => b.onclick = () => { const id = b.dataset.rdone; if (!mgr && id !== ME) return; const n = $("#rkNote", app), note = id === ME && n ? n.value.trim() : ""; run(d => { if (d.a[id]) { d.a[id].done = Date.now(); d.a[id].by = ME; if (note) d.a[id].note = note; } }); });
@@ -2016,9 +2038,9 @@ HOOKS.racks = app => {
 };
 function rackCard(me, mgr) {
   const dt = today(), ar = LANG === "ar"; rackReady(dt); const d = S.rack[dt]; if (!d) return "";
-  if (mgr) { const n = Object.keys(d.a).length; return n ? `<button class="task" data-go="racks"><span class="grow"><b>${ar ? "رفوف المخزن اليوم" : "Back of house racks today"}</b><small>${Object.values(d.a).filter(x => x.done).length} ${ar ? "من" : "of"} ${n} ${ar ? "تم" : "done"}</small></span>${ICON.chev}</button>` : ""; }
-  const x = d.a[ME]; if (!x) return "";
-  return `<button class="task ${x.done ? "" : "due"}" data-go="racks"><span class="grow"><b>${x.done ? "✓ " : ""}${ar ? "رفّك اليوم:" : "Your rack today:"} ${RACKS[x.r].id}</b><small>${RACKS[x.r].p.map(esc).join(" · ")}</small></span>${ICON.chev}</button>`;
+  const n = Object.keys(d.a).length, team = iAmLead() && n ? `<button class="task" data-go="racks"><span class="grow"><b>${ar ? "رفوف الفريق اليوم" : "Team racks today"}</b><small>${Object.values(d.a).filter(x => x.done).length} ${ar ? "من" : "of"} ${n} ${ar ? "تم" : "done"}</small></span>${ICON.chev}</button>` : "";
+  const x = d.a[ME]; if (!x) return team;
+  return team + `<button class="task ${x.done ? "" : "due"}" data-go="racks"><span class="grow"><b>${x.done ? "✓ " : ""}${ar ? "رفّك اليوم:" : "Your rack today:"} ${RACKS[x.r].id}</b><small>${RACKS[x.r].p.map(esc).join(" · ")}</small></span>${ICON.chev}</button>`;
 }
 
 /* ===================== close the day: one gate for Z reports, card machine, cash, report and the online files ===================== */
