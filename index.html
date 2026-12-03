@@ -808,26 +808,48 @@ function taskDone(id, date, group) {
 }
 /* when a form is split into parts, the task without a part name is only the last step: the final check or the sign-off */
 const finalLabel = f => L(f.zones ? q("Final check", "المراجعة النهائية") : q("Sign-off", "التوقيع"));
+/* ---------- who does what: decided by shift, shared out fairly ----------
+   Morning is quieter, so most tasks sit in the AM shift. Only the jobs that belong to the end of the day sit in PM.
+   The store manager is never given a task automatically. A person picked by hand on the Plan page always wins. */
+const NO_TASK = ["cashhandover", "banking", "smweekly", "codechange"];        // forms to use when needed: never on anyone's task list
+const AUTO = { opening: ["AM", "lead"], huddle: ["AM", "lead"], salesup: ["AM", "lead"], cleaner: ["AM", "junior"], stockcheck: ["", "stock"], potw: ["AM", "senior"], locker: ["AM", "lead"], till: ["AM", "lead"],
+  closing: ["PM", "lead"], tryon: ["PM", "sales"], dsr: ["PM", "lead"], safe: ["PM", "lead"] };
+const TIERS = { lead: [["dsm"], ["ss"], ["sa"]], senior: [["ss"], ["sa"]], junior: [["sa"], ["ss"]], sales: [["ss", "sa"]], stock: [["sc"], ["ss", "sa"]] };
+const GROUP_TIER = { floor: "sales", cash: "lead", stock: "stock", admin: "lead", exit: "lead" };
+const autoOf = id => AUTO[id] || ["AM", "sales"];
+const TASK_CAP = 4;                       // once someone has this many jobs in a day, the next one goes to the next suitable person on the shift
+function autoPick(date, sh, tier, load, salt) {
+  const work = staffList().filter(s => s.role !== "sm" && !isOff(date, s.id)), inSh = (s, want) => { const x = shiftOf(date, s.id); return !want || !x || x === want; }, tiers = TIERS[tier] || TIERS.sales;
+  const best = c => { const n = c.length; return c.map((s, k) => ({ s, k: (k + salt) % n })).sort((a, b) => (load[a.s.id] || 0) - (load[b.s.id] || 0) || a.k - b.k)[0].s; };
+  for (const want of sh ? [sh, ""] : [""]) { const all = [];
+    for (const roles of tiers) { const c = work.filter(s => roles.includes(s.role) && inSh(s, tier === "stock" && s.role === "sc" ? "" : want)); if (!c.length) continue; if (tier === "lead" && roles[0] === "sa" && all.length) break;      // a manager's job stays with the deputy or a senior when one of them is on the shift
+      const b = best(c); if ((load[b.id] || 0) < TASK_CAP) return b.id; all.push(...c); }
+    if (all.length) return best(all).id; }
+  return "";
+}
 function tasksFor(date) {
-  const out = [], p = planOf(date), now = today(), hm = nowHM();
-  for (const id of formsOn()) {
-    const sd = schedDate(id, date); if (!sd) continue;
-    const [, pe] = periodOf(id, date); if (date < sd || date > pe) continue;
-    if (p.skip && p.skip[id]) continue;
-    const c = cfgForm(id), f = FORMS[id];
-    const mk = (key, group) => { const ov = (p.tasks && p.tasks[key]) || {}; const due = ov.due || (group && p.tasks && p.tasks[id] && p.tasks[id].due) || c.due || "23:59";
-      const mainWho = p.tasks && p.tasks[id] && "who" in p.tasks[id] ? p.tasks[id].who : f.zones && isSplit(id, date) ? (roleWho("dsm", date) || roleWho("sm", date) || defaultWho(id, date)) : defaultWho(id, date);      // the final check of a split count goes to the closing manager
-      const who = "who" in ov ? ov.who : group ? (groupWho(id, group, date) || mainWho) : mainWho;
-      const done = taskDone(id, date, group);
-      const late = !done && (date < now || sd < date || (date === now && hm > due));
-      return { key, id, group, date, due, who, done, late, carried: sd < date, title: L(f.title) + (group ? " · " + groupLabel(id, group) : splitable(f) && isSplit(id, date) ? " · " + finalLabel(f) : "") }; };
-    if (splitable(f) && isSplit(id, date)) groupsOf(id).forEach(g => out.push(mk(`${id}:${g}`, g)));
-    if (!(f.zones && isSplit(id, date))) out.push(mk(id, null));      // a split count has no extra final task: the people who counted the walls are the checkers
-  }
-  return out.sort((a, b) => a.due.localeCompare(b.due));
+  const out = [], p = planOf(date), now = today(), load = {}, dn = Math.round(parseD(date).getTime() / 864e5);
+  formsOn().forEach((id, fi) => {
+    if (NO_TASK.includes(id)) return;
+    const sd = schedDate(id, date); if (!sd) return;
+    const [, pe] = periodOf(id, date); if (date < sd || date > pe) return;
+    if (p.skip && p.skip[id]) return;
+    const c = cfgForm(id), f = FORMS[id], [sh, tier] = autoOf(id), fixed = c.who && staff(c.who) && staff(c.who).role !== "sm" && !isOff(date, c.who) ? c.who : "";
+    const mk = (key, group, gi) => { const ov = (p.tasks && p.tasks[key]) || {}, done = taskDone(id, date, group);
+      if (sd < date && done) return null;                                    // weekly and monthly jobs show once: after they are done they do not come back on later days
+      const main = p.tasks && p.tasks[id] && "who" in p.tasks[id] ? p.tasks[id].who : null;
+      const who = "who" in ov ? ov.who : group ? autoPick(date, sh, f.zones ? "sales" : GROUP_TIER[group] || "sales", load, dn + fi + gi) || main || "" : main !== null ? main : fixed || autoPick(date, sh, tier, load, dn + fi);
+      if (who) load[who] = (load[who] || 0) + 1;
+      const wsh = who ? shiftOf(date, who) : "";
+      return { key, id, group, date, due: "", sh: ["AM", "PM"].includes(wsh) ? wsh : sh, who, done, late: !done && date < now, carried: sd < date, title: L(f.title) + (group ? " · " + groupLabel(id, group) : splitable(f) && isSplit(id, date) ? " · " + finalLabel(f) : "") }; };
+    if (splitable(f) && isSplit(id, date)) groupsOf(id).forEach((g, gi) => { const t = mk(`${id}:${g}`, g, gi + 1); if (t) out.push(t); });
+    if (!(f.zones && isSplit(id, date))) { const t = mk(id, null, 0); if (t) out.push(t); }      // a split count has no extra final task: the people who counted the walls are the checkers
+  });
+  const ord = { AM: 0, "": 1, PM: 2 }; return out.sort((a, b) => ord[a.sh] - ord[b.sh]);
 }
 const stClass = t => (t.done ? "done" : t.late ? "late" : "due");
-const stChip = t => (t.done ? `<span class="chip ok">✓ ${T("done")}</span>` : t.late ? `<span class="chip bad">${T("late")}</span>` : `<span class="chip warn">${T("dueBy")} ${esc(t.due)}</span>`);
+const shLabel = sh => (sh === "AM" ? (LANG === "ar" ? "صباحي" : "AM shift") : sh === "PM" ? (LANG === "ar" ? "مسائي" : "PM shift") : (LANG === "ar" ? "اليوم" : "Today"));
+const stChip = t => (t.done ? `<span class="chip ok">✓ ${T("done")}</span>` : t.late ? `<span class="chip bad">${LANG === "ar" ? "لم يُنجز" : "Missed"}</span>` : `<span class="chip warn">${shLabel(t.sh)}</span>`);
 
 /* ===================== the question-by-question screen ===================== */
 let W = null;
@@ -1044,7 +1066,7 @@ function bind(app) {
   const hook = HOOKS[R.view]; if (hook) hook(app);
 }
 const HOOKS = {};
-const taskBtn = (t, showWho) => `<button class="task ${stClass(t)}" data-form="${t.id}" data-date="${t.date}" ${t.group ? `data-group="${t.group}"` : ""}><span class="grow"><b>${esc(t.title)}</b><small>${showWho ? esc(shortName(t.who) || T("nobody")) + " · " : ""}${t.carried ? (LANG === "ar" ? "من هذا الأسبوع" : "due earlier this period") + " · " : ""}${T("dueBy")} ${esc(t.due)}</small></span>${stChip(t)}</button>`;
+const taskBtn = (t, showWho) => `<button class="task ${stClass(t)}" data-form="${t.id}" data-date="${t.date}" ${t.group ? `data-group="${t.group}"` : ""}><span class="grow"><b>${esc(t.title)}</b><small>${showWho ? esc(shortName(t.who) || T("nobody")) + " · " : ""}${t.carried ? (LANG === "ar" ? "لم يُنجز في يومه" : "not done on its day") + " · " : ""}${t.done ? "" : t.late ? "" : (LANG === "ar" ? "يُنجز اليوم" : "to do today")}</small></span>${stChip(t)}</button>`;
 const tile = id => `<button class="tile" data-form="${id}"><span class="let">${esc(FORMS[id].letter)}</span><b>${esc(L(FORMS[id].title))}</b></button>`;
 
 /* ---- first run ---- */
@@ -1179,7 +1201,7 @@ VIEWS.plan = (me, mgr) => {
     <div class="row">${people.map(s => `<button class="chip ${isOff(d, s.id) ? "" : "acc"}" data-duty="${esc(s.id)}" style="border:0;padding:8px 12px;font-size:.88rem">${isOff(d, s.id) ? "○" : "●"} ${esc(s.short || s.name)}</button>`).join("")}</div>
     <div class="sec"><h2>${ar ? "المهام" : "Tasks"}</h2><span class="num">${tasks.length}</span></div>
     <div class="stack">${tasks.map(t => `<div class="card stack" style="border-inline-start:6px solid var(--${t.done ? "ok" : t.late ? "bad" : "line"})"><div class="row"><b class="grow">${esc(t.title)}</b>${t.done ? `<span class="chip ok">✓</span>` : ""}</div>
-      <div class="row"><div class="grow" style="min-width:150px">${sel(t)}</div><input class="in num" type="time" data-due="${esc(t.key)}" value="${esc(t.due)}" style="width:auto" aria-label="${T("dueBy")}">${t.group ? "" : `<button class="btn sm alt" data-skip="${t.id}" title="Skip this day">${ar ? "تخطي" : "Skip"}</button>`}</div></div>`).join("") || `<div class="card muted">${T("nothingYet")}</div>`}</div>`;
+      <div class="row"><div class="grow" style="min-width:150px">${sel(t)}</div><span class="chip">${shLabel(t.sh)}</span>${t.group ? "" : `<button class="btn sm alt" data-skip="${t.id}" title="Skip this day">${ar ? "تخطي" : "Skip"}</button>`}</div></div>`).join("") || `<div class="card muted">${T("nothingYet")}</div>`}</div>`;
   if (canZ) h += `<div class="sec"><h2>${ar ? "المناطق" : "Zones"}</h2><button class="btn sm alt" id="plZCopy">${ar ? "نسخ مناطق اليوم السابق" : "Copy zones from the day before"}</button></div>
     <div class="stack">${zl.map(z => { const asg = zoneAsg(d, z.id); return `<div class="card stack" style="border-inline-start:6px solid var(--${asg.length ? "ok" : "line"})"><div class="row"><b class="grow">${esc(z.name)}</b><button class="pill" data-zdel="${esc(z.id)}" style="min-height:34px;padding:4px 12px;color:var(--bad);font-size:.8rem">${ar ? "حذف المنطقة" : "Delete zone"}</button></div>
       ${asg.length ? `<div class="row">${asg.map((a, k) => `<span class="chip acc" style="padding:4px 4px 4px 12px;font-size:.92rem;gap:8px">${esc(shortName(a.who))}<button data-zt="${esc(z.id)}:${k}" class="btn sm" style="min-height:34px;padding:4px 12px" aria-label="Change shift">${a.s}</button><button data-zx="${esc(z.id)}:${k}" class="btn sm alt" style="min-height:34px;padding:4px 10px" aria-label="Remove">✕</button></span>`).join("")}</div>` : ""}
@@ -2528,12 +2550,12 @@ VIEWS.config = () => {
     <p class="muted small">${LANG === "ar" ? "متجر آخر؟ اطلب نسخة خاصة به من هذا التطبيق، ثم غيّر الاسم والفريق والجدول هنا." : "Another store needs its own copy of this app. It then sets its own name, team and schedule here."}</p>`;
   if (tab === "lists") h += `<div class="card stack"><h3>${LANG === "ar" ? "أرقام الاجتماع اليومي الثابتة" : "Daily Huddle: numbers that stay the same"}</h3>${[["monthTarget", "Month target (SAR)"], ["uptGoal", "UPT goal"], ["atvGoal", "ATV goal (SAR)"], ["convGoal", "Conversion goal (%)"]].map(([k, l]) => `<div class="field"><label for="hd_${k}">${l}</label><input class="in num" id="hd_${k}" inputmode="decimal" value="${esc(hd[k] || "")}"></div>`).join("")}<button class="btn" id="cfHud">${T("save")}</button></div>
     <div class="card stack"><h3>${LANG === "ar" ? "قائمة أحذية التجربة" : "Try ON shoe list"}</h3><p class="small muted">${LANG === "ar" ? "سطر لكل موديل: الفئة، اسم الموديل، كمية النظام." : "One line per model: family, model name, system quantity."}</p>${[["z1", "Wall 1 (up to 8 lines)"], ["z2", "Wall 2 (up to 10 lines)"]].map(([z, l]) => `<div class="field"><label for="ty_${z}">${l}</label><textarea class="in" id="ty_${z}" rows="${z === "z1" ? 8 : 10}">${esc((ty[z] || []).map(i => [i.fam, i.item, i.sys].join(", ")).join("\n"))}</textarea></div>`).join("")}<button class="btn" id="cfTry">${T("save")}</button></div>`;
-  if (tab === "sched") h += `<p class="muted">${LANG === "ar" ? "متى يُطلب كل نموذج ومن ينفذه افتراضياً. يمكنك تغيير أي يوم من صفحة الخطة." : "When each form is due and who does it by default. Any single day can be changed on the Plan page."}</p><div class="stack">${FORM_ORDER.map(id => { const c = cfgForm(id), f = FORMS[id]; return `<div class="card stack" data-fc="${id}"><div class="row"><span class="chip acc">${esc(f.letter)}</span><b class="grow">${esc(L(f.title))}</b><label class="row small" style="gap:6px"><input type="checkbox" data-f="on" ${c.on !== false ? "checked" : ""} style="width:20px;height:20px">${LANG === "ar" ? "مفعّل" : "In use"}</label></div>
+  if (tab === "sched") h += `<p class="muted">${LANG === "ar" ? "متى يُطلب كل نموذج ومن ينفذه افتراضياً. يمكنك تغيير أي يوم من صفحة الخطة." : "How often each form comes up and who does it. Tasks are shared out automatically by shift: most jobs go to the quieter AM shift, end-of-day jobs go to PM. There are no deadlines; a task only needs doing on its day. Any single day can be changed on the Plan page."}</p><div class="stack">${FORM_ORDER.map(id => { const c = cfgForm(id), f = FORMS[id]; return `<div class="card stack" data-fc="${id}"><div class="row"><span class="chip acc">${esc(f.letter)}</span><b class="grow">${esc(L(f.title))}</b><label class="row small" style="gap:6px"><input type="checkbox" data-f="on" ${c.on !== false ? "checked" : ""} style="width:20px;height:20px">${LANG === "ar" ? "مفعّل" : "In use"}</label></div>
       <div class="row"><select class="in grow" data-f="freq" aria-label="How often">${FREQS.map(([v, en, ar]) => `<option value="${v}" ${c.freq === v ? "selected" : ""}>${LANG === "ar" ? ar : en}</option>`).join("")}</select>
       ${c.freq === "weekly" ? `<select class="in" data-f="dow" style="width:auto" aria-label="Day">${DOW.map((n, i) => `<option value="${i}" ${(c.dow ?? 0) === i ? "selected" : ""}>${(LANG === "ar" ? DOW_AR : DOW)[i]}</option>`).join("")}</select>` : ""}
       ${c.freq === "monthly" || c.freq === "quarterly" ? `<input class="in num" data-f="dom" type="number" min="1" max="28" value="${c.dom || 1}" style="width:80px" aria-label="Day of month">` : ""}
-      ${c.freq !== "event" ? `<input class="in num" data-f="due" type="time" value="${esc(c.due || "")}" style="width:auto" aria-label="Due by">` : ""}</div>
-      ${c.freq !== "event" ? `<div class="row"><select class="in grow" data-f="who" aria-label="Default person"><option value="">${T("nobody")}</option><optgroup label="${LANG === "ar" ? "حسب الوظيفة" : "By role"}">${Object.entries(ROLES).map(([k, r]) => `<option value="${k}" ${c.who === k ? "selected" : ""}>${esc(L(r))}</option>`).join("")}</optgroup><optgroup label="${LANG === "ar" ? "شخص محدد" : "A named person"}">${staffList().map(s => `<option value="${esc(s.id)}" ${c.who === s.id ? "selected" : ""}>${esc(s.short || s.name)}</option>`).join("")}</optgroup></select>
+</div>${NO_TASK.includes(id) ? `<p class="small muted">${LANG === "ar" ? "ليس مهمة: يُفتح من النماذج عند الحاجة، بدون مسؤول." : "Not a task. Open it from Forms when it is needed. Nobody is assigned."}</p>` : ""}
+      ${c.freq !== "event" && !NO_TASK.includes(id) ? `<div class="row"><select class="in grow" data-f="who" aria-label="Default person"><option value="" ${staff(c.who) ? "" : "selected"}>${LANG === "ar" ? "تلقائي حسب الدوام" : "Automatic, by shift"} (${autoOf(id)[0] || (LANG === "ar" ? "أي دوام" : "any shift")})</option><optgroup label="${LANG === "ar" ? "دائماً شخص محدد" : "Always one named person"}">${staffList().map(s => `<option value="${esc(s.id)}" ${c.who === s.id ? "selected" : ""}>${esc(s.short || s.name)}</option>`).join("")}</optgroup></select>
       ${splitable(f) ? `<label class="row small" style="gap:6px"><input type="checkbox" data-f="split" ${c.split ? "checked" : ""} style="width:20px;height:20px">${LANG === "ar" ? "تقسيم على الفريق" : "Share between people"}</label>` : ""}</div>` : ""}</div>`; }).join("")}</div>`;
   return h;
 };
