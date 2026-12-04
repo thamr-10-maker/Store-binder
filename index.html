@@ -2458,7 +2458,8 @@ VIEWS.safe = () => {
       ${(d.kx || []).map((x, i) => `<div class="row" style="flex-wrap:nowrap"><input class="in grow" data-kxn="${i}" placeholder="${ar ? "بند آخر" : "Another item"}" value="${esc(x.n)}"><input class="in num" style="width:84px;text-align:center;padding:7px" inputmode="decimal" data-kxv="${i}" aria-label="value" value="${esc(x.v)}"></div>`).join("")}</div></details>
     <div class="field"><label for="sf_rem">${ar ? "ملاحظات" : "Remarks"}</label><textarea class="in" id="sf_rem" rows="2" data-sv="remarks">${esc(d.remarks)}</textarea></div>
     <div class="card stack"><b>${ar ? "التسليم والاستلام" : "Handover and takeover"}</b><p class="small muted">${ar ? "أعدّه (إغلاق اليوم):" : "Prepared by (day end closure):"} <b>${esc(shortName(ME))}</b>. ${ar ? "التوقيعات بالقلم بعد الطباعة." : "Signatures are by pen after printing."}</p><div class="row">${sel("ver", ar ? "تحقق منه (فتح اليوم)" : "Verified by (day opening)")}${sel("hand", ar ? "سلّم (نهاية الوردية الأولى)" : "Handover by (end of first shift)")}${sel("take", ar ? "استلم (الوردية الثانية)" : "Takeover by (second shift)")}</div></div>
-    <p class="small" id="sfMsg" style="color:var(--bad);margin:0"></p><div class="row"><button class="btn grow" id="sfSave">${ar ? "حفظ" : "Save"}</button><button class="btn alt grow" id="sfPrint">${ar ? "حفظ وطباعة" : "Save and print"}</button></div>`;
+    <p class="small" id="sfMsg" style="color:var(--bad);margin:0"></p><div class="row"><button class="btn grow" id="sfSave">${ar ? "حفظ" : "Save"}</button><button class="btn alt grow" id="sfPrint">${ar ? "حفظ وطباعة" : "Save and print"}</button></div>
+    <button class="btn alt" id="sfBlank">${ar ? "طباعة ورقة عدّ (تُملأ بالقلم)" : "Print a count sheet (to fill by pen)"}</button><p class="small muted">${ar ? "تطبع التاريخ والعهدة والمبيعات النقدية والملاحظات، وتترك خانات العدّ فارغة." : "Prints the date, the float, the cash sales per day and the remarks. Every counted number is left empty."}</p>`;
 };
 HOOKS.safe = app => {
   const date = R.date || today(), d = SD.d, m2 = v => v.toLocaleString("en-US", { maximumFractionDigits: 2 }), cleanN = v => (v.trim() === "" ? "" : (num(v) === null ? "" : String(num(v))));
@@ -2475,6 +2476,7 @@ HOOKS.safe = app => {
   $("#sfPrev", app).onclick = () => move(addDays(date, -1)); $("#sfNext", app).onclick = () => move(addDays(date, 1)); $("#sfDate", app).onchange = e => { if (e.target.value) move(e.target.value); };
   const save = () => { const ex = safeRec(date); d.remarks = (d.remarks || "").trim(); Data.saveRec("safe_" + date, ex ? Object.assign({}, ex, { data: clone(d), editedBy: ME, editedAt: Date.now() }) : { form: "safe", date, at: Date.now(), by: ME, data: clone(d) }); toast(T("saved")); };
   $("#sfSave", app).onclick = () => { save(); render(); }; $("#sfPrint", app).onclick = () => { save(); render(); preview("safe", date, date); };
+  $("#sfBlank", app).onclick = async () => { try { const b = await makePdf(SHEETS.safe({ date, by: "", at: Date.now(), data: Object.assign(clone(SD.d), { countSheet: true }) })); await saveBlob(b, `Safe count sheet ${date}.pdf`); } catch (e) { console.error(e); toast(e.message || String(e)); } };
   live();
 };
 /* the printed page: values typed onto the company's own form */
@@ -2482,15 +2484,17 @@ SHEETS.safe = r => { const d = r.data, t = safeCalc(d), n2 = v => (Math.abs(v) <
   return [{ bg: "safe", land: true, draw(c) {
     tx(c, parseD(r.date).toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" }), 703.3, 81, 815.4, 97, { max: 7.5, bold: true });
     const ys = lin(116.6, 233.6, 12), QX = { s: [134.1, 183.6, 229.5], p1: [301.3, 338, 395], p2: [496.4, 549.1, 604.9], sp: [703.3, 754.4, 815.4] };
-    Object.entries(QX).forEach(([k, [a, b, e]]) => { DENOMS.forEach((den, i) => { const qv = nz((d.q[k] || {})[den]); tx(c, String(qv), a, ys[i], b, ys[i + 1], { max: 6.5 }); tx(c, n2(den * qv), b, ys[i], e, ys[i + 1], { max: 6.5, align: "r" }); }); tx(c, n2(t[k]), b, 233.6, e, 243.2, { max: 6.5, align: "r", bold: true }); });
+    const cs = !!d.countSheet;
+    if (!cs) Object.entries(QX).forEach(([k, [a, b, e]]) => { DENOMS.forEach((den, i) => { const qv = nz((d.q[k] || {})[den]); tx(c, String(qv), a, ys[i], b, ys[i + 1], { max: 6.5 }); tx(c, n2(den * qv), b, ys[i], e, ys[i + 1], { max: 6.5, align: "r" }); }); tx(c, n2(t[k]), b, 233.6, e, 243.2, { max: 6.5, align: "r", bold: true }); });
     const by = lin(272.5, 370, 10), BX = [[26.3, 84.2, 134], [134.1, 183.6, 229.5], [229.5, 281.6, 338]], sums = [0, 0, 0];
-    BX.forEach(([a, b, e], col) => { for (let i = 0; i < 10; i++) { const it = (d.bank || [])[col * 10 + i]; if (!it) continue; tx(c, us(it.d), a, by[i], b, by[i + 1], { max: 6.3 }); tx(c, n2(nz(it.v)), b, by[i], e, by[i + 1], { max: 6.3, align: "r" }); sums[col] += nz(it.v); } tx(c, n2(sums[col]), b, 370, e, 379.7, { max: 6.3, align: "r", bold: true, color: "#fff" }); });
+    BX.forEach(([a, b, e], col) => { for (let i = 0; i < 10; i++) { const it = (d.bank || [])[col * 10 + i]; if (!it) continue; tx(c, us(it.d), a, by[i], b, by[i + 1], { max: 6.3 }); if (!cs || it.v !== "") tx(c, n2(nz(it.v)), b, by[i], e, by[i + 1], { max: 6.3, align: "r" }); sums[col] += nz(it.v); } if (!cs || sums[col]) tx(c, n2(sums[col]), b, 370, e, 379.7, { max: 6.3, align: "r", bold: true, color: "#fff" }); });
     const L0 = 549.2, L1 = 604.9, row = i => [253.1 + 9.74 * i, 253.1 + 9.74 * (i + 1)], put = (i, v, o = {}) => { const [a, b] = row(i); tx(c, n2(v), L0, a, L1, b, Object.assign({ max: 6.5, align: "r" }, o)); };
-    put(0, nz(d.float)); put(1, t.cegid); put(2, t.system, { bold: true, color: "#fff" }); put(3, t.physical); put(4, nz(d.excess)); put(5, t.total, { bold: true, color: "#fff" }); put(6, t.diff, { bold: true, color: t.diff ? "#b3261e" : "#101010" });
-    put(8, nz(d.petty)); put(9, nz(d.approved)); put(10, nz(d.pending)); put(11, t.remaining, { bold: true, color: "#fff" });
-    SAFE_KEYS.forEach((k, i) => tx(c, String(nz((d.keys || {})[i])), 754.5, 262.8 + 9.74 * i, 815.4, 262.8 + 9.74 * (i + 1), { max: 6.5 }));
-    (d.kx || []).forEach((x, i) => { if (!x.n && x.v === "") return; const y = 262.8 + 9.74 * (8 + i); tx(c, x.n, 666, y, 754.4, y + 9.74, { max: 6.3 }); tx(c, String(nz(x.v)), 754.5, y, 815.4, y + 9.74, { max: 6.5 }); });
-    tx(c, n2(t.keys), 754.5, 360.3, 815.4, 369.9, { max: 6.5, align: "r", bold: true });
+    put(0, nz(d.float)); if (!cs || (d.bank || []).some(b => b.v !== "")) { put(1, t.cegid); put(2, t.system, { bold: true, color: "#fff" }); }
+    if (!cs) { put(3, t.physical); put(4, nz(d.excess)); put(5, t.total, { bold: true, color: "#fff" }); put(6, t.diff, { bold: true, color: t.diff ? "#b3261e" : "#101010" });
+    put(8, nz(d.petty)); put(9, nz(d.approved)); put(10, nz(d.pending)); put(11, t.remaining, { bold: true, color: "#fff" }); }
+    if (!cs) SAFE_KEYS.forEach((k, i) => tx(c, String(nz((d.keys || {})[i])), 754.5, 262.8 + 9.74 * i, 815.4, 262.8 + 9.74 * (i + 1), { max: 6.5 }));
+    if (!cs) (d.kx || []).forEach((x, i) => { if (!x.n && x.v === "") return; const y = 262.8 + 9.74 * (8 + i); tx(c, x.n, 666, y, 754.4, y + 9.74, { max: 6.3 }); tx(c, String(nz(x.v)), 754.5, y, 815.4, y + 9.74, { max: 6.5 }); });
+    if (!cs) tx(c, n2(t.keys), 754.5, 360.3, 815.4, 369.9, { max: 6.5, align: "r", bold: true });
     tx(c, d.remarks, 90, 384, 812, 440, { max: 8, align: "l" });
     const who = [[r.by, 84.3, 229.5, true], [d.ver, 281.6, 395], [d.hand, 462.6, 604.9], [d.take, 666, 815.4]];
     who.forEach(([id, a, b, stamp]) => { if (!id) return; tx(c, (staff(id) || {}).name || "", a, 457.7, b, 471.9, { max: 7.5 }); tx(c, id, a, 471.9, b, 486, { max: 7.5 }); if (stamp) tx(c, `${fmtD(r.date)}  ${new Date(r.editedAt || r.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`, a, 507, b, 521.5, { max: 7.5 }); });
