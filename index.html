@@ -2493,9 +2493,10 @@ SHEETS.safe = r => { const d = r.data, t = safeCalc(d), n2 = v => (Math.abs(v) <
     put(0, nz(d.float)); if (!cs || (d.bank || []).some(b => b.v !== "")) { put(1, t.cegid); put(2, t.system, { bold: true, color: "#fff" }); }
     if (!cs) { put(3, t.physical); put(4, nz(d.excess)); put(5, t.total, { bold: true, color: "#fff" }); put(6, t.diff, { bold: true, color: t.diff ? "#b3261e" : "#101010" });
     put(8, nz(d.petty)); put(9, nz(d.approved)); put(10, nz(d.pending)); put(11, t.remaining, { bold: true, color: "#fff" }); }
-    if (!cs) SAFE_KEYS.forEach((k, i) => tx(c, String(nz((d.keys || {})[i])), 754.5, 262.8 + 9.74 * i, 815.4, 262.8 + 9.74 * (i + 1), { max: 6.5 }));
+    const hasK = !cs || Object.keys(d.keys || {}).length > 0;
+    if (hasK) SAFE_KEYS.forEach((k, i) => tx(c, String(nz((d.keys || {})[i])), 754.5, 262.8 + 9.74 * i, 815.4, 262.8 + 9.74 * (i + 1), { max: 6.5 }));
     if (!cs) (d.kx || []).forEach((x, i) => { if (!x.n && x.v === "") return; const y = 262.8 + 9.74 * (8 + i); tx(c, x.n, 666, y, 754.4, y + 9.74, { max: 6.3 }); tx(c, String(nz(x.v)), 754.5, y, 815.4, y + 9.74, { max: 6.5 }); });
-    if (!cs) tx(c, n2(t.keys), 754.5, 360.3, 815.4, 369.9, { max: 6.5, align: "r", bold: true });
+    if (hasK) tx(c, n2(t.keys), 754.5, 360.3, 815.4, 369.9, { max: 6.5, align: "r", bold: true });
     tx(c, d.remarks, 90, 384, 812, 440, { max: 8, align: "l" });
     const who = [[r.by, 84.3, 229.5, true], [d.ver, 281.6, 395], [d.hand, 462.6, 604.9], [d.take, 666, 815.4]];
     who.forEach(([id, a, b, stamp]) => { if (!id) return; tx(c, (staff(id) || {}).name || "", a, 457.7, b, 471.9, { max: 7.5 }); tx(c, id, a, 471.9, b, 486, { max: 7.5 }); if (stamp) tx(c, `${fmtD(r.date)}  ${new Date(r.editedAt || r.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`, a, 507, b, 521.5, { max: 7.5 }); });
