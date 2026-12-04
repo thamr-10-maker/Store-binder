@@ -2241,7 +2241,8 @@ function salesItemsBefore(date, back = 10, want = 20) { let first = null; const 
   const st = stockNow();      // the system quantity for the stock check is the live stock
   return out.length ? { date: first, items: st ? out.map(it => (it.c + "|" + (it.z || "")) in st.by ? { ...it, sys: st.by[it.c + "|" + (it.z || "")] } : it) : out } : null; }
 /* reads the till export (every sheet). Customer columns are never read or kept. */
-async function readBook(file) { const X = await loadXlsx(), wb = X.read(await file.arrayBuffer(), { type: "array" }); return wb.SheetNames.map(n => X.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" })); }
+async function readBook(file) { const X = await loadXlsx(), csv = /\.(csv|txt)$/i.test(file.name || "");      // a CSV is read as plain text, so 03/12/2026 stays 3 December and Arabic names stay readable
+  const wb = csv ? X.read(await file.text(), { type: "string", raw: true }) : X.read(await file.arrayBuffer(), { type: "array" }); return wb.SheetNames.map(n => X.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" })); }
 const SIZE_END = /\s+(\d{1,2}(\.5)?|XXS|XS|S|M|L|XL|XXL|One Size)$/i;
 /* the export without a Size column carries the size at the end of the description */
 function splitDesc(code, desc, known) {
@@ -2260,14 +2261,16 @@ function parseSalesFile(sheets, opt = {}) {
   const rows = sheets.find(rs => rs.some(r => r.some(c => /date/i.test(String(c))) && r.some(c => /qty|quantity/i.test(String(c))))); if (!rows) return { err: "nodate" };
   const hi = rows.findIndex(r => r.some(c => /date/i.test(String(c))) && r.some(c => /qty|quantity/i.test(String(c))));
   const H = rows[hi].map(c => String(c).trim()), col = (re, not) => H.findIndex(h => re.test(h) && !(not && not.test(h)));
-  const cD = col(/document date|^date/i), cS = col(/^sale ?s?person|salesman|seller/i), cQ = col(/total qty|^qty|quantity/i), cT = col(/posting type/i), cN = col(/^number$|^internal number$/i);
+  const cD = col(/document date|^date/i), cS = col(/^sale ?s?person|salesman|seller/i), cQ = col(/total qty|^qty|quantity/i), cT = col(/posting type/i), cN = col(/^number$|^internal number$/i), cSt = col(/^store$/i), myStore = String((S.cfg && S.cfg.store && S.cfg.store.code) || "").replace(/\D/g, "");
   let cA = col(/tax incl\.? ?(amount|total)/i); if (cA < 0) cA = col(/amount|total/i, /qty|vat|excl|unit/i);
   const cC = col(/item code|article|item ref|^item$|style|product code|sku/i, /document|fiscal|invoice|barcode/i), cZ = col(/^size$/i), cX = col(/^description$|item description/i), cB = col(/barcode/i), cG = col(/^gender$/i);
   if (cD < 0 || cQ < 0 || cA < 0) return { err: "cols" };
   const learned = (S.cfg && S.cfg.itemNames) || {};
   const days = {}, hasItems = cC >= 0, who = v => { const t = String(v).trim().replace(/\.0$/, ""); return staff(t) ? shortName(t) : (t || "?"); };
   let undated = 0, unknown = 0;
-  rows.slice(hi + 1).forEach(r => { let date = anyToYmd(r[cD]); if (!date) { if (!opt.date || !r.some(c => String(c).trim() !== "") || (cQ >= 0 && num(r[cQ]) === null) || (cC >= 0 && !String(r[cC]).trim())) return; date = opt.date; undated++; } if (cT >= 0 && String(r[cT]).trim().toLowerCase() !== "receipt") return;
+  let other = 0;
+  rows.slice(hi + 1).forEach(r => { if (cSt >= 0 && myStore && String(r[cSt]).trim() && !String(r[cSt]).replace(/\D/g, "").includes(myStore)) { other++; return; }      // a file with several stores: only this store's lines are read
+    let date = anyToYmd(r[cD]); if (!date) { if (!opt.date || !r.some(c => String(c).trim() !== "") || (cQ >= 0 && num(r[cQ]) === null) || (cC >= 0 && !String(r[cC]).trim())) return; date = opt.date; undated++; } if (cT >= 0 && String(r[cT]).trim().toLowerCase() !== "receipt") return;
     const code = hasItems ? String(r[cC]).trim() : "", desc = cX >= 0 ? String(r[cX]).trim() : ""; if (hasItems && (!code || code === "FD" || /cash float/i.test(desc))) return;      // till float lines are not sales
     const qv = num(r[cQ]) || 0, av = num(r[cA]) || 0, d = days[date] = days[date] || { sales: 0, inv: 0, units: 0, refunds: 0, people: {}, docs: {} };
     d.sales += av; d.units += qv; if (av < 0) d.refunds += -av;
@@ -2279,7 +2282,7 @@ function parseSalesFile(sheets, opt = {}) {
       d.im = d.im || {}; const k = code + "|" + z, it = d.im[k] = d.im[k] || { c: code, z, q: 0, a: 0, n: sp[0], g: gen }; if (hit) it.sys = hit[2]; else if (cat && info && bar) it.sys = 0; it.q += qv; it.a += av; if (stock[k] != null) it.sys = stock[k]; } });
   Object.values(days).forEach(d => { d.sales = +d.sales.toFixed(2); d.refunds = +d.refunds.toFixed(2); delete d.docs; Object.values(d.people).forEach(p => { p.s = +p.s.toFixed(2); delete p.docs; });
     if (d.im) { d.items = Object.values(d.im).filter(i => i.q !== 0).sort((a, b) => b.q - a.q || b.a - a.a); delete d.im; d.hasItems = true; } if (!Object.keys(d.people).length) delete d.people; });
-  return Object.keys(days).length ? { days, hasItems, hasStock: Object.keys(stock).length > 0 || !!cat, names, undated, unknown } : { err: undated === 0 && opt.date === undefined ? "empty" : "empty" };
+  return Object.keys(days).length ? { days, hasItems, hasStock: Object.keys(stock).length > 0 || !!cat, names, undated, unknown, other } : { err: undated === 0 && opt.date === undefined ? "empty" : "empty" };
 }
 /* models ranked by units, over a list of stored days. Men's and women's versions of a model are separate lines. */
 function topModels(list, keep) { const m = {}; list.forEach(d => ((d && d.items) || []).forEach(it => { if (keep && !keep(it)) return; const g = genOfItem(it), k = (it.n || it.c) + "|" + g, x = m[k] = m[k] || { key: k, n: it.n || it.c, g, q: 0, a: 0 }; x.q += it.q; x.a += it.a; })); return Object.values(m).filter(x => x.q > 0).sort((a, b) => b.q - a.q || b.a - a.a); }
@@ -2298,6 +2301,7 @@ VIEWS.salesup = (me, mgr) => {
     h += `<div class="card stack"><b>${ar ? "ما وُجد في الملف" : "What the file holds"}</b><div class="scroll"><table class="t num"><tr><th>${ar ? "اليوم" : "Day"}</th><th style="text-align:end">${ar ? "فواتير" : "Receipts"}</th><th style="text-align:end">${ar ? "قطع" : "Units"}</th><th style="text-align:end">${ar ? "المبيعات" : "Sales SAR"}</th><th style="text-align:end">${ar ? "التقرير اليومي" : "Daily report"}</th></tr>${ds.map(x => dayRow(x, SF.days[x])).join("")}</table></div>
       <p class="small muted">${ar ? "العمود الأخير: ✓ يعني مطابق لتقرير المبيعات اليومي. الرقم الأحمر هو ما في التقرير." : "Last column: ✓ means it matches the Daily Sales Report. A red number is what the report has instead."}</p>
       ${!SF.days[yd] ? `<div class="banner">${ar ? "الملف لا يحتوي على يوم أمس" : "The file has no rows for yesterday"} (${fmtD(yd)}).</div>` : ""}
+      ${SF.other ? `<p class="small muted">${SF.other} ${ar ? "سطر لمتاجر أخرى تم تجاهلها." : "lines belong to other stores and were left out."}</p>` : ""}
       ${SF.undated ? `<p class="small muted">${ar ? "الملف بلا تاريخ، فاعتُبر ليوم" : "The file has no date inside, so it was taken as"} <b>${fmtD(Object.keys(SF.days)[0])}</b>. ${ar ? "غيّر اليوم في الأعلى وأعد اختيار الملف إن كان خطأ." : "If that is wrong, change the day above and choose the file again."}</p>` : ""}
       ${SF.unknown ? `<div class="banner">${SF.unknown} ${ar ? "سطر بكود غير موجود في قائمة الأصناف. حدّث القائمة." : "line(s) have an item code that is not in the item list. Upload a newer item availability file."}</div>` : ""}
       ${SF.hasItems && !SF.hasStock ? `<p class="small muted">${ar ? "الملف بلا ورقة المخزون: كمية النظام في الجرد العشوائي تُكتب يدوياً." : "This file has no stock sheet, so the system quantity in the random stock check is typed by hand."}</p>` : ""}
@@ -2339,7 +2343,10 @@ HOOKS.salesup = app => {
 const daySales = date => { const f = salesDay(date); if (f && f.sales != null) return f.sales; const r = dsrRec(date); return r ? num(r.data.sales) : null; };
 const CAT = c => ({ 1: "Apparel", 2: "Accessories", 3: "Shoes" }[String(c)[0]] || "Other");
 const CAT_AR = { Apparel: "ملابس", Accessories: "إكسسوارات", Shoes: "أحذية", Other: "أخرى" };
-function salesRange(p) { const td = today(), yd = addDays(td, -1); if (p === "y") return [yd, yd]; if (p === "w") return [addDays(td, -7), yd]; const ms = ymOf(td) + "-01"; return [ms, yd < ms ? td : yd]; }          // finished days only, so a part day is not judged against a full target
+function salesRange(p) { const td = today(), yd = addDays(td, -1); if (p === "y") return [yd, yd]; if (p === "w") return [addDays(td, -7), yd];
+  if (p === "lm") { const e = addDays(ymOf(td) + "-01", -1); return [ymOf(e) + "-01", e]; }                 // the whole of last month
+  if (p === "all") return [closeCfg().openDate, yd];                                                        // since the store opened
+  const ms = ymOf(td) + "-01"; return [ms, yd < ms ? td : yd]; }          // finished days only, so a part day is not judged against a full target
 function salesSum(from, to) {
   const o = { sales: 0, units: 0, inv: 0, target: 0, days: [], files: [], n: 0, last: null };
   const open = closeCfg().openDate; if (from < open) from = open;
@@ -2356,6 +2363,16 @@ function salesHero() {
   return `<button class="hero" data-go="sales" style="width:100%;border:0;text-align:start;cursor:pointer;font:inherit"><div class="row" style="flex-wrap:nowrap"><div class="grow"><div class="muted small">${ar ? "مبيعات الشهر" : "Sales this month"}</div><div class="score num" style="font-size:2.4rem">${m.n ? money(m.sales) : "–"} <span style="font-size:1rem;font-weight:600">SAR</span></div></div><span class="chip" style="background:#fff;color:#000;font-weight:700">${ar ? "لوحة المبيعات" : "Sales dashboard"} ›</span></div>
     ${m.n ? `<div class="small muted num">${v === null ? "" : `${fPct(v, 1)} ${ar ? "عن الهدف" : "vs target"} · `}${m.units} ${ar ? "قطعة" : "units"} · ${ar ? "حتى" : "up to"} ${fmtD(m.last)}</div>` : `<div class="small muted">${ar ? "ارفع ملف المبيعات لتظهر الأرقام." : "Upload the sales file to see the numbers."}</div>`}</button>`;
 }
+async function loadSpan(a, z) { for (let x = a.slice(0, 7) + "-01"; x <= z; x = addDays(x, 32).slice(0, 7) + "-01") await loadMonth(x.slice(0, 7)); }
+/* shoes that are in stock but are not selling: looked at over the last 30 days, or since opening if the store is younger than that */
+const notMovingSpan = () => { const yd = addDays(today(), -1), a = addDays(yd, -29), o = closeCfg().openDate; return [a < o ? o : a, yd]; };
+function notMoving(maxSold, G) {
+  if (!CATALOG) return null; const [a, z] = notMovingSpan(), sold = {}; let files = 0, days = 0;
+  for (let x = a; x <= z; x = addDays(x, 1)) { days++; const f = salesDay(x); if (!f || !f.items) continue; files++; f.items.forEach(it => { sold[it.c] = (sold[it.c] || 0) + it.q; }); }
+  const st = stockNow(), by = {}; let shoeUnits = 0; st.rows.forEach(([c, zz, p]) => { if (CAT(c) !== "Shoes") return; shoeUnits += p; const info = CATALOG.codes[c] || [c, ""], g = genGroup(info[1]); if (G !== "All" && g !== G) return; const x = by[c] = by[c] || { c, n: info[0], g, col: colourOf(c, info), units: 0, sizes: 0 }; x.units += p; if (p > 0) x.sizes++; });
+  const list = Object.values(by).filter(x => x.units > 0 && Math.max(0, sold[x.c] || 0) <= maxSold && (maxSold === 0 || (sold[x.c] || 0) > 0)).map(x => ({ ...x, sold: Math.max(0, sold[x.c] || 0) })).sort((p1, p2) => p2.units - p1.units || p1.n.localeCompare(p2.n));
+  return { list, from: a, to: z, files, days, units: list.reduce((t, x) => t + x.units, 0), shoeUnits };
+}
 const GENS = ["Men", "Women", "Kids", "Unisex"], CATS = ["Shoes", "Apparel", "Accessories"];
 VIEWS.sales = (me, mgr) => {
   const ar = LANG === "ar", p = R.p || "m", [from, to] = salesRange(p), d = salesSum(from, to), G = R.g || "All", C = R.c || "All";
@@ -2363,7 +2380,7 @@ VIEWS.sales = (me, mgr) => {
   const keep = it => (G === "All" || genOfItem(it) === G) && (C === "All" || CAT(it.c) === C), sel = all.filter(keep), items = topModels(d.files, keep);
   const sum = list => list.reduce((a, it) => { a.q += it.q; a.a += it.a; return a; }, { q: 0, a: 0 }), tAll = sum(all), tSel = sum(sel), gl = k => (ar ? GEN_AR[k] || k : k), cl = k => (ar ? CAT_AR[k] || k : k);
   const chipRow = (cur, key, opts, lab) => `<div class="row" style="gap:6px">${opts.map(k => `<button class="chip ${cur === k ? "acc" : ""}" data-${key}="${k}" style="border:0;padding:9px 14px">${lab(k)}</button>`).join("")}</div>`;
-  let h = `<div class="sec"><h1>${ar ? "لوحة المبيعات" : "Sales dashboard"}</h1>${S.cfg && S.cfg.catalogDate ? `<button class="chip" data-go="stock" style="border:0">${ar ? "البحث في المخزون" : "Stock finder"} ›</button>` : ""}</div>${chipRow(p, "sp", ["y", "w", "m"], k => ({ y: ar ? "أمس" : "Yesterday", w: ar ? "آخر 7 أيام" : "Last 7 days", m: ar ? "هذا الشهر" : "This month" }[k]))}`;
+  let h = `<div class="sec"><h1>${ar ? "لوحة المبيعات" : "Sales dashboard"}</h1>${S.cfg && S.cfg.catalogDate ? `<button class="chip" data-go="stock" style="border:0">${ar ? "البحث في المخزون" : "Stock finder"} ›</button>` : ""}</div>${chipRow(p, "sp", ["y", "w", "m", "lm", "all"], k => ({ y: ar ? "أمس" : "Yesterday", w: ar ? "آخر 7 أيام" : "Last 7 days", m: ar ? "هذا الشهر" : "This month", lm: ar ? "الشهر الماضي" : "Last month", all: ar ? "منذ الافتتاح" : "Since opening" }[k]))}`;
   if (mgr) h += `<button class="btn alt" id="sdPdf">${ar ? "تقرير الأداء PDF: من الافتتاح حتى أمس" : "Performance report (PDF): opening day to last night"}</button>`;
   if (!d.n) return h + `<div class="card stack"><b>${ar ? "لا توجد مبيعات لهذه الفترة بعد" : "No sales for this period yet"}</b><p class="muted small">${ar ? "تظهر الأرقام بعد رفع ملف مبيعات الأمس." : "The numbers appear once yesterday's sales file is uploaded."}</p>${mgr ? `<button class="btn" data-go="salesup">${ar ? "رفع الملف" : "Upload the file"}</button>` : ""}</div>`;
   const v = d.target ? d.sales / d.target - 1 : null, kpi = (val, lab) => `<div class="kpi"><b class="num">${val}</b><span>${lab}</span></div>`;
@@ -2385,11 +2402,24 @@ VIEWS.sales = (me, mgr) => {
     ["Shoes", "Apparel"].filter(c => C === "All" || C === c).forEach(c => { const sz = szOf(c); if (sz.length) h += `<div class="sec"><h2>${c === "Shoes" ? (ar ? "أكثر مقاسات الأحذية مبيعاً" : "Best selling shoe sizes") : (ar ? "أكثر مقاسات الملابس مبيعاً" : "Best selling apparel sizes")}</h2><span class="small">${G === "All" ? "" : gl(G)}</span></div><div class="card">${barRows(sz.map(([z, q2]) => ({ l: (ar ? "مقاس " : "Size ") + z, v: q2, txt: String(q2) })))}</div>`; });
   }
   if (d.n > 1) h += `<div class="sec"><h2>${ar ? "المبيعات يوماً بيوم" : "Sales day by day"}</h2><span class="small">${ar ? "الخط = الهدف" : "line = target"}</span></div><div class="card">${barRows(d.days.map(x => ({ l: `${DOW[parseD(x.x).getDay()]} ${fmtD(x.x)}`, v: x.s, t: x.t, txt: money(x.s) })), { tick: "Target" })}</div>`;
+  h += notMovingBlock(G, ar);
   const ppl = {}; d.files.forEach(f => Object.entries(f.people || {}).forEach(([nm, x]) => { const t = ppl[nm] = ppl[nm] || { u: 0, s: 0 }; t.u += x.u; t.s += x.s; }));
   const pl = Object.entries(ppl).sort((a, b) => b[1].s - a[1].s);
   if (pl.length) h += `<div class="sec"><h2>${ar ? "مبيعات الفريق" : "Sales by team member"}</h2></div><div class="card">${barRows(pl.map(([nm, x], i) => ({ rank: i + 1, l: nm, v: x.s, txt: money(x.s), sub: `${x.u} ${ar ? "قطعة" : "units"}` })))}</div>`;
   return h + `<p class="small muted">${ar ? "المبيعات شاملة الضريبة وبعد المرتجعات. آخر يوم محمّل:" : "Sales include tax and are after returns. Latest day loaded:"} ${fmtD(d.last)}.${mgr ? ` <a href="#" data-go="salesup" style="color:inherit">${ar ? "رفع ملف" : "Upload a file"}</a>` : ""}</p>`;
 };
+function notMovingBlock(G, ar) {
+  if (!(S.cfg && S.cfg.catalogDate)) return ""; const mode = R.nm || 0, r = notMoving(mode, G), gl = k => (ar ? GEN_AR[k] || k : k);
+  let h = `<div class="sec"><h2>${ar ? "أحذية لا تتحرك" : "Shoes not moving"}</h2><span class="small">${G === "All" ? "" : gl(G)}</span></div><div class="row" style="gap:6px">${[[0, ar ? "لا مبيعات" : "No sales"], [2, ar ? "بيع 1 أو 2 فقط" : "Only 1 or 2 sold"]].map(([v, l]) => `<button class="chip ${mode === v ? "acc" : ""}" data-nm="${v}" style="border:0;padding:9px 14px">${l}</button>`).join("")}</div>`;
+  if (!r) return h + `<div class="card muted">${ar ? "جارٍ تحميل قائمة الأصناف…" : "Loading the item list…"}</div>`;
+  const n = R.nmAll ? 999 : 12;
+  h += `<p class="small muted">${ar ? "في المخزون الآن، ومبيعاتها" : "In stock now, and sold"} ${mode ? (ar ? "1 أو 2" : "only 1 or 2") : (ar ? "صفر" : "nothing")} ${ar ? "من" : "from"} ${fmtD(r.from)} ${ar ? "إلى" : "to"} ${fmtD(r.to)}. ${ar ? "ملفات المبيعات متوفرة لـ" : "Sales files are loaded for"} <b>${r.files}</b> ${ar ? "من" : "of"} ${r.days} ${ar ? "يوماً" : "days"}.</p>
+    <div class="kpis"><div class="kpi"><b class="num">${r.list.length}</b><span>${ar ? "لون" : "Colours"}</span></div><div class="kpi"><b class="num">${r.units}</b><span>${ar ? "قطعة" : "Units"}</span></div><div class="kpi"><b class="num">${r.shoeUnits ? Math.round(r.units / r.shoeUnits * 100) : 0}%</b><span>${ar ? "من مخزون الأحذية" : "of shoe stock"}</span></div></div>
+    <div class="card" style="padding:4px 12px">${r.list.slice(0, n).map(x => { const rk = rackFor(x.n, x.g, "Shoes"); return `<div class="row" style="padding:10px 0;border-top:1px solid var(--line, #ddd)"><span class="grow" style="min-width:0"><b>${esc(x.n)}</b> <span class="chip num">${esc(x.col)}</span><div class="small muted">${gl(x.g)} · <span class="num">${esc(x.c)}</span>${rk.length ? ` · ${ar ? "رف" : "rack"} <span class="num">${rk.join(", ")}</span>` : ""}${mode ? ` · ${ar ? "بيع" : "sold"} ${x.sold}` : ""}</div></span><span style="text-align:end"><b class="num" style="font-size:1.15rem">${x.units}</b><div class="small muted">${x.sizes} ${ar ? "مقاس" : "sizes"}</div></span></div>`; }).join("") || `<p class="muted small" style="padding:12px 0">${ar ? "لا شيء." : "Nothing in this list."}</p>`}</div>
+    ${r.list.length > 12 ? `<button class="btn alt sm" id="nmAll">${R.nmAll ? (ar ? "أول 12" : "Show the first 12") : (ar ? `عرض الكل (${r.list.length})` : `Show all ${r.list.length}`)}</button>` : ""}
+    ${r.files < r.days ? `<p class="small muted">${ar ? "الأيام بلا ملف مبيعات لا تُحسب، فقد يظهر هنا صنف بيع في تلك الأيام." : "Days with no sales file are not counted, so a shoe sold on one of those days can still show here."}</p>` : ""}`;
+  return h;
+}
 /* one model, opened from the dashboard: sizes sold, day by day, and what is in stock */
 function modelSheet(key) {
   const ar = LANG === "ar", [from, to] = salesRange(R.p || "m"), d = salesSum(from, to), [name, g] = key.split("|"), m = document.createElement("div"); m.className = "modal";
@@ -2410,7 +2440,10 @@ function modelSheet(key) {
 }
 HOOKS.sales = app => {
   const keepY = fn => { fn(); const y = window.scrollY; render(); window.scrollTo(0, y); };
-  app.querySelectorAll("[data-sp]").forEach(b => b.onclick = async () => { R.p = b.dataset.sp; const [a] = salesRange(R.p); await loadMonth(ymOf(a)); render(); });
+  app.querySelectorAll("[data-sp]").forEach(b => b.onclick = async () => { R.p = b.dataset.sp; R.all = false; const [a, z] = salesRange(R.p); await loadSpan(a, z); render(); });
+  app.querySelectorAll("[data-nm]").forEach(b => b.onclick = () => keepY(() => { R.nm = +b.dataset.nm; R.nmAll = false; }));
+  const na = $("#nmAll", app); if (na) na.onclick = () => keepY(() => { R.nmAll = !R.nmAll; });
+  if (!VIEWS.sales.warm) { VIEWS.sales.warm = true; (async () => { const [a, z] = notMovingSpan(); await loadSpan(a, z); if (S.cfg && S.cfg.catalogDate) await loadCatalog(); if (R.view === "sales") render(); })(); }
   app.querySelectorAll("[data-sgx]").forEach(b => b.onclick = () => keepY(() => { R.g = b.dataset.sgx; R.all = false; }));
   app.querySelectorAll("[data-scx]").forEach(b => b.onclick = () => keepY(() => { R.c = b.dataset.scx; R.all = false; }));
   app.querySelectorAll("[data-model]").forEach(b => b.onclick = () => modelSheet(b.dataset.model));
