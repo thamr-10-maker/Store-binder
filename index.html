@@ -814,7 +814,7 @@ const finalLabel = f => L(f.zones ? q("Final check", "المراجعة النه�
 /* ---------- who does what: decided by shift, shared out fairly ----------
    Morning is quieter, so most tasks sit in the AM shift. Only the jobs that belong to the end of the day sit in PM.
    The store manager is never given a task automatically. A person picked by hand on the Plan page always wins. */
-const NO_TASK = ["cashhandover", "banking", "smweekly", "codechange"];        // forms to use when needed: never on anyone's task list
+const NO_TASK = ["cashhandover", "banking", "smweekly", "codechange", "safe"];        // forms to use when needed: never on anyone's task list
 const AUTO = { opening: ["AM", "lead"], huddle: ["AM", "lead"], salesup: ["AM", "lead"], cleaner: ["AM", "junior"], stockcheck: ["", "stock"], potw: ["AM", "senior"], locker: ["AM", "lead"], till: ["AM", "lead"],
   closing: ["PM", "lead"], tryon: ["PM", "sales"], dsr: ["PM", "lead"], safe: ["PM", "lead"] };
 const TIERS = { lead: [["dsm"], ["ss"], ["sa"]], senior: [["ss"], ["sa"]], junior: [["sa"], ["ss"]], sales: [["ss", "sa"]], stock: [["sc"], ["ss", "sa"]] };
