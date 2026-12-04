@@ -2485,6 +2485,7 @@ SHEETS.safe = r => { const d = r.data, t = safeCalc(d), n2 = v => (Math.abs(v) <
     tx(c, parseD(r.date).toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" }), 703.3, 81, 815.4, 97, { max: 7.5, bold: true });
     const ys = lin(116.6, 233.6, 12), QX = { s: [134.1, 183.6, 229.5], p1: [301.3, 338, 395], p2: [496.4, 549.1, 604.9], sp: [703.3, 754.4, 815.4] };
     const cs = !!d.countSheet;
+    if (cs && d.book) Object.entries(QX).forEach(([k, [, b, e]]) => { if (d.book[k] != null) tx(c, n2(nz(d.book[k])), b, 233.6, e, 243.2, { max: 6.5, align: "r", bold: true }); });      // totals taken from the till records, when no count was made
     if (!cs) Object.entries(QX).forEach(([k, [a, b, e]]) => { DENOMS.forEach((den, i) => { const qv = nz((d.q[k] || {})[den]); tx(c, String(qv), a, ys[i], b, ys[i + 1], { max: 6.5 }); tx(c, n2(den * qv), b, ys[i], e, ys[i + 1], { max: 6.5, align: "r" }); }); tx(c, n2(t[k]), b, 233.6, e, 243.2, { max: 6.5, align: "r", bold: true }); });
     const by = lin(272.5, 370, 10), BX = [[26.3, 84.2, 134], [134.1, 183.6, 229.5], [229.5, 281.6, 338]], sums = [0, 0, 0];
     BX.forEach(([a, b, e], col) => { for (let i = 0; i < 10; i++) { const it = (d.bank || [])[col * 10 + i]; if (!it) continue; tx(c, us(it.d), a, by[i], b, by[i + 1], { max: 6.3 }); if (!cs || it.v !== "") tx(c, n2(nz(it.v)), b, by[i], e, by[i + 1], { max: 6.3, align: "r" }); sums[col] += nz(it.v); } if (!cs || sums[col]) tx(c, n2(sums[col]), b, 370, e, 379.7, { max: 6.3, align: "r", bold: true, color: "#fff" }); });
