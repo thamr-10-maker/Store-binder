@@ -249,7 +249,7 @@ const ROLES = {
   sm: { en: "Store Manager", ar: "مدير المتجر" }, dsm: { en: "Deputy Store Manager", ar: "نائب مدير المتجر" },
   sc: { en: "Stock Controller", ar: "مراقب المخزون" }, ss: { en: "Senior Sales", ar: "بائع أول" }, sa: { en: "Sales", ar: "مبيعات" },
 };
-const isMgrRole = r => r === "sm" || r === "dsm";
+const isMgrRole = r => r === "sm" || r === "dsm" || r === "sc";      // the stock controller has full manager access (asked for by the store manager, 4 Dec 2026)
 
 /* ===================== state + data layer ===================== */
 const S = { mode: "loading", canWrite: true, cfg: null, recs: new Map(), plans: {}, audits: {}, binder: {}, reviews: {}, rotas: {}, budgets: {}, months: new Set(), ready: false };
