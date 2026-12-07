@@ -2222,13 +2222,18 @@ async function saveCatalog(cat) { CATALOG = cat; catLoading = Promise.resolve(ca
 /* reads the item availability export. Sizes that were in an older list but are missing now are kept with 0 in stock, so their barcodes stay known. */
 function parseAvail(sheets, old, asof) {
   if (sheets.length && !Array.isArray(sheets[0][0])) sheets = [sheets];
-  for (const rows of sheets) { const hi = rows.findIndex(r => r.some(c => /^barcode$/i.test(String(c).trim())) && r.some(c => /^physical$/i.test(String(c).trim()))); if (hi < 0) continue;
-    const H = rows[hi].map(c => String(c).trim()), f = re => H.findIndex(h => re.test(h)), cC = f(/^item code$/i), cB = f(/^barcode$/i), cN = f(/item description/i), cG = f(/^gender$/i), cZ = f(/^size$/i), cP = f(/^physical$/i), cK = f(/^colou?r$/i);
-    if (cC < 0 || cB < 0 || cP < 0) continue; const codes = {}, bc = {};
-    if (old) Object.entries(old.bc || {}).forEach(([b, v]) => { bc[b] = [v[0], v[1], 0]; });
+  const mine = String((S.cfg && S.cfg.store && S.cfg.store.code) || "").replace(/\D/g, "");
+  for (const rows of sheets) { const hi = rows.findIndex(r => r.some(c => /^barcode$/i.test(String(c).trim())) && r.some(c => /physical/i.test(String(c).trim()))); if (hi < 0) continue;
+    const H = rows[hi].map(c => String(c).trim()), f = re => H.findIndex(h => re.test(h)), cC = f(/^item code$/i) >= 0 ? f(/^item code$/i) : f(/^item$/i), cB = f(/^barcode$/i), cN = f(/item description/i), cG = f(/^gender$/i), cZ = f(/^size$/i), cK = f(/^(item )?colou?r$/i);
+    const phys = H.map((h, i) => (/physical/i.test(h) ? i : -1)).filter(i => i >= 0); let cP = f(/^physical$/i);
+    if (cP < 0 && mine) cP = phys.find(i => H[i].replace(/\D/g, "").includes(mine)) ?? -1;
+    if (cP < 0 && phys.length === 1) cP = phys[0];
+    if (cC < 0 || cB < 0 || cP < 0) continue; const cW = phys.filter(i => i !== cP), codes = {}, bc = {};
+    if (old) Object.entries(old.bc || {}).forEach(([b, v]) => { bc[b] = [v[0], v[1], 0, 0]; });
     if (old) Object.assign(codes, old.codes);
-    rows.slice(hi + 1).forEach(r => { const c = String(r[cC]).trim(), b = String(r[cB]).trim().replace(/\.0$/, ""); if (!c || !b) return; codes[c] = [cN >= 0 ? String(r[cN]).trim() : c, cG >= 0 ? String(r[cG]).trim() : (GEN_OF[c[1]] || ""), cK >= 0 ? String(r[cK] ?? "").trim() : ""]; bc[b] = [c, cZ >= 0 ? String(r[cZ] ?? "").trim() : "", num(r[cP]) || 0]; });
-    const n = Object.keys(bc).length; if (!n) continue; return { date: today(), asof: asof || addDays(today(), -1), at: Date.now(), codes, bc, units: Object.values(bc).reduce((a, v) => a + v[2], 0) }; }
+    rows.slice(hi + 1).forEach(r => { const c = String(r[cC] ?? "").trim(), b = String(r[cB] ?? "").trim().replace(/\.0$/, ""); if (!c || !b || !/^\d{6,}$/.test(b)) return; const was = codes[c], col = cK >= 0 ? String(r[cK] ?? "").trim() : "";
+      codes[c] = [cN >= 0 ? String(r[cN]).trim() : c, cG >= 0 ? String(r[cG]).trim() : (GEN_OF[c[1]] || ""), col || (was && was[2]) || ""]; bc[b] = [c, cZ >= 0 ? String(r[cZ] ?? "").trim() : "", num(r[cP]) || 0, cW.reduce((a, i) => a + (num(r[i]) || 0), 0)]; });
+    const n = Object.keys(bc).length; if (!n) continue; return { date: today(), asof: asof || addDays(today(), -1), at: Date.now(), codes, bc, wh: cW.length ? cW.map(i => H[i].replace(/\s*physical\s*/i, "")).join(", ") : "", units: Object.values(bc).reduce((a, v) => a + v[2], 0) }; }
   return null;
 }
 /* live stock: the count in the item file, minus what was sold on every later day that has a sales file (returns go back in).
@@ -2237,26 +2242,30 @@ const catAsof = cat => cat.asof || addDays(cat.date, -1);
 function stockNow(cat = CATALOG) {
   if (!cat) return null; const asof = catAsof(cat), sold = {}, miss = []; let upto = null;
   for (let x = addDays(asof, 1); x <= today(); x = addDays(x, 1)) { const d = salesDay(x); if (!d || !d.items) { if (x < today()) miss.push(x); continue; } upto = x; d.items.forEach(it => { const k = it.c + "|" + (it.z || ""); sold[k] = (sold[k] || 0) + it.q; }); }
-  const left = { ...sold }, rows = Object.values(cat.bc).map(([c, z, p]) => { const k = c + "|" + z, s = left[k] || 0; if (s) left[k] = 0; return [c, z, Math.max(0, p - s)]; }), by = {}; rows.forEach(r => { by[r[0] + "|" + r[1]] = (by[r[0] + "|" + r[1]] || 0) + r[2]; });
+  const left = { ...sold }, rows = Object.values(cat.bc).map(([c, z, p, w]) => { const k = c + "|" + z, s = left[k] || 0; if (s) left[k] = 0; return [c, z, Math.max(0, p - s), w || 0]; }), by = {}; rows.forEach(r => { by[r[0] + "|" + r[1]] = (by[r[0] + "|" + r[1]] || 0) + r[2]; });
   return { rows, by, asof, upto, miss: upto ? miss.filter(x => x < upto) : [] };
 }
 const stockLabel = (st, ar) => st.upto ? `${ar ? "المخزون بعد مبيعات" : "Stock after sales up to"} <b>${fmtD(st.upto)}</b>` : `${ar ? "المخزون في نهاية يوم" : "Stock at the end of"} <b>${fmtD(st.asof)}</b>`;
 async function stockMonths() { const c = await loadCatalog(); if (!c) return c; for (let x = catAsof(c).slice(0, 7) + "-01"; x <= today(); x = addDays(x, 32).slice(0, 7) + "-01") await loadMonth(x.slice(0, 7)); return c; }
 /* one item code is one colour of a model. The colour name comes from the file when it has one; if not, the last 4 digits of the code tell the colours apart. */
-const colourOf = (c, info) => (info && info[2]) || String(c).slice(-4);
+const colNames = () => (S.cfg && S.cfg.colours) || {};                  // colour names the team typed in
+const colourOf = (c, info) => colNames()[c] || (info && info[2]) || String(c).slice(-4);
 /* stock grouped for the stock finder: one entry per item code (model + colour), with its sizes */
-function stockModels(cat, st) { const m = {}; (st ? st.rows : Object.values(cat.bc)).forEach(([c, z, p]) => { const info = cat.codes[c] || [c, ""], k = c, x = m[k] = m[k] || { n: info[0], g: genGroup(info[1]), cat: CAT(c), c, col: colourOf(c, info), named: !!info[2], sizes: {}, units: 0, codes: {} }; x.sizes[z] = (x.sizes[z] || 0) + p; x.units += p; x.codes[c] = 1; }); return Object.values(m); }
+function stockModels(cat, st) { const m = {}; (st ? st.rows : Object.values(cat.bc)).forEach(([c, z, p, w]) => { const info = cat.codes[c] || [c, ""], k = c, x = m[k] = m[k] || { n: info[0], g: genGroup(info[1]), cat: CAT(c), c, col: colourOf(c, info), named: !!(info[2] || colNames()[c]), sizes: {}, wh: {}, units: 0, whU: 0, codes: {} }; x.sizes[z] = (x.sizes[z] || 0) + p; x.wh[z] = (x.wh[z] || 0) + (w || 0); x.units += p; x.whU += w || 0; x.codes[c] = 1; }); return Object.values(m); }
 const sizeSort = (a, b) => { const o = ["XXS", "XS", "S", "M", "L", "XL", "XXL"], ia = o.indexOf(a), ib = o.indexOf(b); if (ia >= 0 || ib >= 0) return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); const fa = parseFloat(a), fb = parseFloat(b); return (isNaN(fa) ? 999 : fa) - (isNaN(fb) ? 999 : fb) || String(a).localeCompare(String(b)); };
 VIEWS.stock = (me, mgr) => {
   const ar = LANG === "ar", cat = CATALOG, qy = (R.q || "").trim().toLowerCase(), g = R.g || "All";
   let h = `<div class="sec"><h1>${ar ? "البحث في المخزون" : "Stock finder"}</h1></div>`;
   if (!cat) return h + `<div class="card stack"><b>${VIEWS.stock.busy ? (ar ? "جارٍ التحميل…" : "Loading…") : (ar ? "لا توجد قائمة أصناف بعد" : "No item list has been loaded yet")}</b>${mgr && !VIEWS.stock.busy ? `<p class="muted small">${ar ? "ارفع ملف توفر الأصناف من صفحة ملف المبيعات." : "Upload the item availability file on the sales file page."}</p><button class="btn" data-go="salesup">${ar ? "فتح الصفحة" : "Open that page"}</button>` : ""}</div>`;
-  const st = stockNow(cat), all = stockModels(cat, st), list = all.filter(x => (g === "All" || x.g === g) && (!qy || (x.n + " " + x.col + " " + x.c).toLowerCase().includes(qy))).sort((a, b) => a.n.localeCompare(b.n) || a.g.localeCompare(b.g) || a.c.localeCompare(b.c));
+  const st = stockNow(cat), all = stockModels(cat, st);
+  if (R.m) return stockModelPage(all, st, cat, ar, iAmLead());
+  const list = all.filter(x => (g === "All" || x.g === g) && (!qy || (x.n + " " + x.col + " " + x.c).toLowerCase().includes(qy))).sort((a, b) => a.n.localeCompare(b.n) || a.g.localeCompare(b.g) || a.c.localeCompare(b.c));
   h += `<p class="muted small">${stockLabel(st, ar)}. ${ar ? "آخر ملف مخزون: نهاية يوم" : "Last stock file: end of"} ${fmtD(st.asof)}.</p>${st.miss.length ? `<div class="banner">${ar ? "لا يوجد ملف مبيعات لـ" : "No sales file for"} ${st.miss.map(fmtD).join(", ")}. ${ar ? "مبيعات هذه الأيام غير مخصومة." : "Sales of these days are not taken off yet."}</div>` : ""}
+    <button class="btn" id="stScan">${ar ? "امسح قطعة بالكاميرا" : "Scan an item"}</button>
     <input class="in" id="stQ" type="search" placeholder="${ar ? "ابحث باسم الموديل أو الكود" : "Search by model name or item code"}" value="${esc(R.q || "")}">
     <div class="row" style="gap:6px">${["All", "Men", "Women", "Kids", "Unisex"].map(k => `<button class="chip ${g === k ? "acc" : ""}" data-sg="${k}" style="border:0;padding:9px 14px">${ar ? GEN_AR[k] : k}</button>`).join("")}</div>
     <p class="small muted num">${list.length} ${ar ? "لون" : "colours"} · ${list.reduce((a, x) => a + x.units, 0)} ${ar ? "قطعة" : "units"}</p>
-    <div class="stack">${list.slice(0, qy ? 60 : 25).map(x => `<div class="card stack"><div class="row"><span class="grow"><b>${esc(x.n)}</b> <span class="chip num" style="font-weight:700">${x.named ? "" : (ar ? "لون " : "Colour ")}${esc(x.col)}</span><div class="small muted">${ar ? GEN_AR[x.g] || x.g : x.g} · ${ar ? CAT_AR[x.cat] : x.cat} · <span class="num">${esc(x.c)}</span></div>${(rk => rk.length ? `<div class="small" style="margin-top:4px"><b>${ar ? "المخزن: رف" : "Back of house: rack"} <span class="num">${rk.join(", ")}</span></b></div>` : "")(rackFor(x.n, x.g, x.cat))}</span><span class="chip num">${x.units}</span></div>
+    <div class="stack">${list.slice(0, qy ? 60 : 25).map(x => `<div class="card stack" data-sm="${esc(x.n + "|" + x.g)}" data-sc="${esc(x.c)}" style="cursor:pointer"><div class="row"><span class="grow"><b>${esc(x.n)}</b> <span class="chip num" style="font-weight:700">${x.named ? "" : (ar ? "لون " : "Colour ")}${esc(x.col)}</span><div class="small muted">${ar ? GEN_AR[x.g] || x.g : x.g} · ${ar ? CAT_AR[x.cat] : x.cat} · <span class="num">${esc(x.c)}</span></div>${(rk => rk.length ? `<div class="small" style="margin-top:4px"><b>${ar ? "المخزن: رف" : "Back of house: rack"} <span class="num">${rk.join(", ")}</span></b></div>` : "")(rackFor(x.n, x.g, x.cat))}</span><span class="chip num">${x.units}</span></div>
       <div class="row" style="gap:6px">${Object.entries(x.sizes).sort((a, b) => sizeSort(a[0], b[0])).map(([z, p]) => `<span class="chip num ${p ? "" : "bad"}" style="${p ? "" : "text-decoration:line-through"}">${esc(z || "–")} <b>×${p}</b></span>`).join("")}</div></div>`).join("") || `<div class="card muted">${ar ? "لا نتائج." : "Nothing found."}</div>`}</div>
     <details class="card"><summary>${ar ? "جدول المقاسات US / EU" : "Size chart US / EU"}</summary><div class="row" style="align-items:flex-start;gap:14px;margin-top:8px;flex-wrap:wrap">${Object.entries(SIZE_CHART).map(([k, rows]) => `<table class="t num" style="width:auto;flex:1;min-width:120px"><tr><th colspan="2">${k === "Cloud Dash" ? k : (ar ? GEN_AR[k] || k : k)}</th></tr><tr><th>US</th><th>EU</th></tr>${rows.map(([u, e]) => `<tr><td>${u}</td><td>${e}</td></tr>`).join("")}</table>`).join("")}</div></details>
     ${list.length > (qy ? 60 : 25) ? `<p class="small muted">${ar ? "اكتب في البحث لرؤية المزيد." : "Type in the search box to narrow the list."}</p>` : ""}`;
@@ -2266,7 +2275,92 @@ HOOKS.stock = app => {
   if (!VIEWS.stock.tried) { VIEWS.stock.tried = true; VIEWS.stock.busy = true; stockMonths().then(() => { VIEWS.stock.busy = false; if (R.view === "stock") render(); }); }
   const qi = $("#stQ", app); if (qi) qi.oninput = () => { R.q = qi.value; clearTimeout(qi._t); qi._t = setTimeout(() => { render(); const n = $("#stQ"); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 300); };
   app.querySelectorAll("[data-sg]").forEach(b => b.onclick = () => { R.g = b.dataset.sg; render(); });
+  const sb = $("#stScan", app); if (sb) sb.onclick = () => scanOpen();
+  app.querySelectorAll("[data-sm]").forEach(c => c.onclick = () => { R.back = { q: R.q, g: R.g }; R.m = c.dataset.sm; R.c = c.dataset.sc; R.z = null; window.scrollTo(0, 0); render(); });
+  const bk = $("#smBack", app); if (bk) bk.onclick = () => { const b = R.back || {}; R.m = R.c = R.z = null; R.q = b.q || ""; R.g = b.g || "All"; render(); };
+  app.querySelectorAll("[data-col]").forEach(b => b.onclick = () => { R.c = b.dataset.col; R.z = null; render(); });
+  const cn = $("#smName", app); if (cn) $("#smNameGo", app).onclick = () => { const c = clone(colNames()); c[R.c] = cn.value.trim(); Data.saveCfg({ colours: c }); toast(LANG === "ar" ? "تم الحفظ" : "Colour name saved"); render(); };
 };
+
+/* ===================== one model, all its colours; and scanning an item with the camera ===================== */
+function stockModelPage(all, st, cat, ar, lead) {
+  const [mn, mg] = R.m.split("|"), cols = all.filter(x => x.n === mn && x.g === mg).sort((a, b) => b.units - a.units || a.c.localeCompare(b.c));
+  if (!cols.length) return `<button class="btn alt sm" id="smBack">‹ ${ar ? "كل الأصناف" : "All items"}</button><div class="card muted">${ar ? "غير موجود." : "Not found."}</div>`;
+  const sel = cols.find(x => x.c === R.c) || cols[0], rk = rackFor(mn, mg, sel.cat), lab = x => (x.named ? "" : (ar ? "لون " : "Colour ")) + x.col, hasWh = cols.some(x => x.whU > 0) || !!cat.wh, tot = cols.reduce((a, x) => a + x.units, 0);
+  const zs = Object.keys(sel.sizes).sort(sizeSort);
+  return `<div class="row"><button class="btn alt sm" id="smBack">‹ ${ar ? "كل الأصناف" : "All items"}</button><span class="grow"></span><button class="btn sm" id="stScan">${ar ? "مسح" : "Scan"}</button></div>
+    <div class="sec"><h1>${esc(mn)}</h1></div>
+    <p class="muted small">${ar ? GEN_AR[mg] || mg : mg} · ${ar ? CAT_AR[sel.cat] : sel.cat} · <span class="num">${cols.length}</span> ${ar ? "لون" : cols.length === 1 ? "colour" : "colours"} · <span class="num">${tot}</span> ${ar ? "قطعة في المتجر" : "units in store"}. ${stockLabel(st, ar)}.</p>
+    ${rk.length ? `<p class="small"><b>${ar ? "المخزن: رف" : "Back of house: rack"} <span class="num">${rk.join(", ")}</span></b></p>` : ""}
+    <div class="row" style="gap:6px;flex-wrap:wrap">${cols.map(x => `<button class="chip ${x.c === sel.c ? "acc" : ""}" data-col="${esc(x.c)}" style="border:0;padding:9px 12px;${x.units ? "" : "opacity:.55"}">${esc(lab(x))} <b class="num">×${x.units}</b></button>`).join("")}</div>
+    <div class="card stack"><div class="row"><span class="grow"><b>${esc(lab(sel))}</b><div class="small muted num">${esc(sel.c)}</div></span><span class="chip num">${sel.units}</span></div>
+      <table class="t num"><tr><th style="text-align:start">${ar ? "المقاس" : "Size"}</th><th>${ar ? "المتجر" : "Store"}</th>${hasWh ? `<th>${ar ? "المستودع" : "Warehouse"}</th>` : ""}</tr>
+      ${zs.map(z => { const p = sel.sizes[z], w = sel.wh[z] || 0, hit = R.z && String(R.z) === String(z); return `<tr style="${hit ? "outline:2px solid var(--ink,#111);outline-offset:-2px;font-weight:700" : ""}"><td style="text-align:start">${esc(z || "–")}${hit ? ` <span class="chip acc" style="padding:2px 8px">${ar ? "الممسوح" : "scanned"}</span>` : ""}</td><td style="${p ? "font-weight:700" : "opacity:.45"}">${p || (ar ? "لا يوجد" : "none")}</td>${hasWh ? `<td style="${w ? "" : "opacity:.45"}">${w || "–"}</td>` : ""}</tr>`; }).join("")}</table>
+      ${R.z && !zs.some(z => String(z) === String(R.z)) ? `<p class="small muted">${ar ? "المقاس الممسوح" : "Scanned size"} <b class="num">${esc(R.z)}</b> ${ar ? "غير موجود في قائمة هذا اللون." : "is not on the list for this colour."}</p>` : ""}
+      ${lead ? `<details><summary class="small">${ar ? "تسمية هذا اللون" : "Name this colour"}</summary><div class="row" style="margin-top:8px"><input class="in grow" id="smName" placeholder="${ar ? "مثال: أسود" : "For example: Black | White"}" value="${esc(colNames()[sel.c] || "")}"><button class="btn sm" id="smNameGo">${ar ? "حفظ" : "Save"}</button></div><p class="small muted">${ar ? "يظهر الاسم للجميع بدل رقم اللون." : "Everyone then sees the name instead of the colour number."}</p></details>` : ""}</div>
+    ${cols.length > 1 ? `<h2>${ar ? "كل الألوان" : "All colours"}</h2><div class="stack">${cols.map(x => `<button class="card stack" data-col="${esc(x.c)}" style="text-align:start;width:100%;${x.c === sel.c ? "border-color:var(--ink,#111)" : ""}"><div class="row"><span class="grow"><b>${esc(lab(x))}</b> <span class="small muted num">${esc(x.c)}</span></span><span class="chip num">${x.units}</span></div><div class="row" style="gap:6px;flex-wrap:wrap">${Object.entries(x.sizes).filter(([, p]) => p > 0).sort((a, b) => sizeSort(a[0], b[0])).map(([z, p]) => `<span class="chip num">${esc(z || "–")} <b>×${p}</b></span>`).join("") || `<span class="small muted">${ar ? "لا شيء في المتجر" : "Nothing in the store"}${x.whU ? ` · ${ar ? "المستودع" : "warehouse"} <span class="num">${x.whU}</span>` : ""}</span>`}</div></button>`).join("")}</div>` : ""}`;
+}
+
+/* ---- finding the item from what the camera sees ----
+   tags (apparel, accessories): the barcode, or the QR code that carries the same number
+   shoes: the small item code printed on the label inside the shoe (for example 3WG10051043), read as text and matched to the item list */
+const SCAN = { on: false, stream: null, seen: {}, busy: false, rot: 0 };
+let zxLoading = null, SCW = null;
+function loadZx() { if (window.ZXing) return Promise.resolve(window.ZXing); if (!zxLoading) zxLoading = new Promise((res, rej) => { const s = document.createElement("script"); s.src = "ocr/zxing.min.js"; s.onload = () => res(window.ZXing); s.onerror = () => { zxLoading = null; rej(new Error("Could not load the barcode reader.")); }; document.head.appendChild(s); }); return zxLoading; }
+async function scanWorker() { if (!SCW) { const T2 = await loadOcr(); SCW = await T2.createWorker("eng", 1, { workerPath: "ocr/worker.min.js", corePath: "ocr/", langPath: "ocr/" }); SCW.psm = ""; } return SCW; }
+const gtinOf = t => { t = String(t || "").trim(); const m = t.match(/\/01\/(\d{14})/) || t.match(/\(01\)(\d{14})/); if (m) return m[1].replace(/^0/, ""); return /^\d{12,14}$/.test(t) ? t.replace(/^0(?=\d{13}$)/, "") : null; };
+function scanByBarcode(b) { const cat = CATALOG; if (!cat || !b) return null; const v = cat.bc[b] || cat.bc["0" + b] || cat.bc[b.replace(/^0+/, "")]; return v ? { code: v[0], size: v[1], how: "barcode" } : null; }
+/* turn a run of read characters into an item code: digit, 2 letters, 8 digits. Letters and digits that look alike are put right by position. */
+const toDigit = { O: "0", Q: "0", D: "0", I: "1", L: "1", T: "1", Z: "2", S: "5", G: "6", B: "8", A: "4" }, toLetter = { 0: "O", 1: "I", 5: "S", 8: "B", 2: "Z", 6: "G" };
+function codeShapes(text) { const out = new Set(), t = String(text || "").toUpperCase().replace(/[^0-9A-Z\n]/g, ""), fix = (w, off) => { let c = ""; for (let k = 0; k < w.length; k++) { const ch = w[k], pos = k + off; c += (pos === 1 || pos === 2) ? (/[A-Z]/.test(ch) ? ch : toLetter[ch] || "?") : (/\d/.test(ch) ? ch : toDigit[ch] || "?"); } return c; };
+  t.split("\n").forEach(run => { for (let i = 0; i + 11 <= run.length; i++) { const c = fix(run.slice(i, i + 11), 0); if (!c.includes("?") && /^[123]/.test(c)) out.add(c); }
+    for (let i = 0; i + 10 <= run.length; i++) { const w = run.slice(i, i + 10); if (!/^[A-Z]{2}/.test(w)) continue; const c = fix(w, 1); if (!c.includes("?")) ["3", "1", "2"].forEach(d => out.add(d + c)); } });
+  return [...out]; }
+function scanByText(text) { const cat = CATALOG; if (!cat) return null; const shapes = codeShapes(text); if (!shapes.length) return null;
+  const exact = [...new Set(shapes.filter(c => cat.codes[c]))]; if (exact.length === 1) return { code: exact[0], how: "label", near: 0 }; if (exact.length > 1) return null;
+  let best = null; const all = Object.keys(cat.codes).filter(c => c.length === 11);
+  for (const s of shapes) for (const c of all) { let d = 0; for (let k = 0; k < 11 && d < 3; k++) if (s[k] !== c[k]) d++; if (d > 2) continue; if (!best || d < best.d) best = { code: c, d, n: 1 }; else if (d === best.d && c !== best.code) best.n++; }
+  return best && best.n === 1 ? { code: best.code, how: "label", near: best.d } : null; }
+function sizeFromText(text, code) { const cat = CATALOG, t = String(text || "").toUpperCase().replace(/[ \t]+/g, ""), m = t.match(/US([WM])?(\d{1,3})(?:[.,:]([0-9S]))?/); if (!m || !cat) return null; if (m[3] === "S") m[3] = "5";
+  let z = m[3] ? m[2] + "." + m[3] : m[2]; if (!m[3] && z.length >= 2 && Number(z) > 15 && z.endsWith("5")) z = z.slice(0, -1) + ".5";
+  const have = new Set(Object.values(cat.bc).filter(v => v[0] === code).map(v => String(v[1]))); for (const k of [z, (m[1] || "") + z, "M" + z, "W" + z]) if (have.has(k)) return k; return z; }
+function scanDone(hit, text) { const cat = CATALOG, info = cat.codes[hit.code]; if (!info) return false; const z = hit.size || sizeFromText(text, hit.code); SCAN.lastText = text;
+  scanClose(); try { navigator.vibrate && navigator.vibrate(60); } catch (e) {} go("stock", { m: info[0] + "|" + genGroup(info[1] || GEN_OF[hit.code[1]]), c: hit.code, z: z || null }); return true; }
+function frameCanvas(src, sw, sh, box, outW, rot) { const [x, y, w, h] = box, k = Math.min(1, outW / Math.max(w, h)), cw = Math.round(w * k), ch = Math.round(h * k), c = document.createElement("canvas"), q = rot % 2; c.width = q ? ch : cw; c.height = q ? cw : ch;
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.translate(c.width / 2, c.height / 2); g.rotate(rot * Math.PI / 2); g.drawImage(src, x, y, w, h, -cw / 2, -ch / 2, cw, ch); return c; }
+async function readCodes(canvas) { const out = [];
+  if ("BarcodeDetector" in window) { try { SCAN.bd = SCAN.bd || new BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "code_128", "qr_code"] }); (await SCAN.bd.detect(canvas)).forEach(r => out.push(r.rawValue)); if (out.length) return out; } catch (e) {} }
+  try { const Z = await loadZx(); if (!SCAN.zx) { const hints = new Map(); hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.QR_CODE, Z.BarcodeFormat.CODE_128, Z.BarcodeFormat.UPC_A]); hints.set(Z.DecodeHintType.TRY_HARDER, true); SCAN.zx = new Z.MultiFormatReader(); SCAN.zx.setHints(hints); }
+    const g = canvas.getContext("2d"), im = g.getImageData(0, 0, canvas.width, canvas.height), n = canvas.width * canvas.height, lum = new Uint8ClampedArray(n); for (let i = 0; i < n; i++) lum[i] = (im.data[i * 4] * 306 + im.data[i * 4 + 1] * 601 + im.data[i * 4 + 2] * 117) >> 10;
+    const src = new Z.RGBLuminanceSource(lum, canvas.width, canvas.height); for (const bin of [Z.HybridBinarizer, Z.GlobalHistogramBinarizer]) { try { out.push(SCAN.zx.decode(new Z.BinaryBitmap(new bin(src))).getText()); break; } catch (e) {} } } catch (e) {}
+  return out; }
+/* one look at a picture (a camera frame or a photo): barcode first, then the printed code */
+async function scanLook(src, sw, sh, o = {}) {
+  const guide = [sw * 0.05, sh * 0.2, sw * 0.9, sh * 0.6], looks = o.photo ? [[[0, 0, sw, sh], 1400, 0], [[sw * 0.2, sh * 0.2, sw * 0.6, sh * 0.6], 1400, 0], [[0, 0, sw, sh], 1400, 1], [[sw * 0.2, sh * 0.2, sw * 0.6, sh * 0.6], 1400, 1], [[0, 0, sw, sh], 2200, 0]] : [[guide, 1100, 0], [guide, 1100, 1]];
+  for (const [box, W, rot] of looks) for (const b of await readCodes(frameCanvas(src, sw, sh, box, W, rot))) { const g = gtinOf(b), hit = scanByBarcode(g); if (hit) return scanDone(hit, ""); if (g) SCAN.unknown = g; }
+  if (o.noText || (!SCAN.on && !o.photo)) return false;
+  const w = await scanWorker(), read = async (rot, psm, W) => { if (w.psm !== psm) { await w.setParameters({ tessedit_pageseg_mode: psm }); w.psm = psm; } const { data } = await w.recognize(frameCanvas(src, sw, sh, o.photo ? [0, 0, sw, sh] : guide, W, rot)); return data.text; };
+  if (o.photo) { for (const psm of ["6", "11"]) for (const rot of [0, 3, 1, 2]) { const text = await read(rot, psm, 1800), hit = scanByText(text); if (hit && hit.near <= 1) return scanDone(hit, text); } return false; }
+  const text = await read(SCAN.rot++ % 4, "6", 1300), hit = scanByText(text);
+  if (hit) { const n = SCAN.seen[hit.code] = (SCAN.seen[hit.code] || 0) + 1; if (hit.near === 0 || n >= 2) return scanDone(hit, text); }
+  return false; }
+function scanClose() { SCAN.on = false; if (SCAN.stream) { SCAN.stream.getTracks().forEach(t => t.stop()); SCAN.stream = null; } const m = $("#scanBox"); if (m) m.remove(); }
+async function scanOpen() {
+  const ar = LANG === "ar"; if (!CATALOG) { toast(ar ? "لا توجد قائمة أصناف بعد" : "No item list has been loaded yet"); return; }
+  scanClose(); SCAN.seen = {}; SCAN.rot = 0; SCAN.unknown = null; SCAN.on = true;
+  const m = document.createElement("div"); m.id = "scanBox"; m.style.cssText = "position:fixed;inset:0;z-index:60;background:#000;color:#fff;display:flex;flex-direction:column";
+  m.innerHTML = `<div style="display:flex;align-items:center;gap:10px;padding:14px 16px"><b style="flex:1;font-size:17px">${ar ? "امسح قطعة" : "Scan an item"}</b><button id="scX" style="background:#fff;color:#000;border:0;border-radius:999px;padding:9px 16px;font-weight:700">${ar ? "إغلاق" : "Close"}</button></div>
+    <div style="position:relative;flex:1;overflow:hidden"><video id="scV" playsinline muted autoplay style="width:100%;height:100%;object-fit:cover"></video><div style="position:absolute;left:5%;right:5%;top:20%;bottom:20%;border:3px solid #fff;border-radius:16px;box-shadow:0 0 0 2000px rgba(0,0,0,.35)"></div></div>
+    <div style="padding:14px 16px;display:flex;flex-direction:column;gap:10px"><div id="scMsg" role="status" style="font-size:15px;line-height:1.35">${ar ? "ملابس وإكسسوارات: وجّه الكاميرا إلى باركود البطاقة. أحذية: إلى رمز QR أو الكود الصغير داخل الحذاء." : "Apparel and accessories: point at the barcode on the tag.<br>Shoes: point at the QR code or the small code on the label inside the shoe."}</div>
+    <label style="background:#fff;color:#000;border-radius:999px;padding:12px 16px;font-weight:700;text-align:center">${ar ? "التقط صورة بدلاً من ذلك" : "Take a photo instead"}<input id="scF" type="file" accept="image/*" capture="environment" hidden></label></div>`;
+  document.body.appendChild(m); const msg = t => { const e = $("#scMsg"); if (e) e.innerHTML = t; };
+  $("#scX", m).onclick = scanClose;
+  $("#scF", m).onchange = async e => { const f = e.target.files[0]; if (!f) return; SCAN.on = false; msg(ar ? "جارٍ قراءة الصورة…" : "Reading the photo…"); try { const im = new Image(); im.src = URL.createObjectURL(f); await im.decode(); const ok = await scanLook(im, im.naturalWidth, im.naturalHeight, { photo: true }); if (!ok) msg(SCAN.unknown ? (ar ? "الباركود غير موجود في قائمة الأصناف: " : "This barcode is not in the item list: ") + SCAN.unknown : (ar ? "لم أتمكن من قراءة الكود. قرّب الكاميرا واجعل الكود واضحاً، أو ابحث بآخر أرقام الكود." : "Could not read a code. Get closer so the code is sharp, or search by the last digits of the code.")); } catch (er) { console.error(er); msg(er.message || String(er)); } };
+  try { SCAN.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); } catch (er) { msg(ar ? "تعذّر فتح الكاميرا. اسمح باستخدام الكاميرا، أو التقط صورة." : "The camera could not be opened. Allow camera access, or take a photo instead."); SCAN.on = false; return; }
+  if (!$("#scanBox")) { scanClose(); return; } const v = $("#scV", m); v.srcObject = SCAN.stream; try { await v.play(); } catch (e) {}
+  let n = 0; const loop = async () => { if (!SCAN.on || !$("#scanBox")) return; if (v.videoWidth && !SCAN.busy) { SCAN.busy = true; n++; try { const done = await scanLook(v, v.videoWidth, v.videoHeight, { noText: n % 2 === 1 }); if (done) { SCAN.busy = false; return; } if (SCAN.unknown) msg((ar ? "الباركود غير موجود في قائمة الأصناف: " : "This barcode is not in the item list: ") + SCAN.unknown); } catch (er) { console.error(er); } SCAN.busy = false; } setTimeout(loop, 120); };
+  loop();
+}
 
 /* ===================== yesterday's sales file: a daily upload that feeds sales per person and the random stock check ===================== */
 FORMS.salesup = { id: "salesup", letter: "SF", kind: "sheet", single: "day", mgr: true, noPrint: true, title: q("Upload Yesterday's Sales File", "رفع ملف مبيعات الأمس"), sched: { freq: "daily", due: "12:00", who: "dsm" }, fields: [] };
