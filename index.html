@@ -1955,9 +1955,10 @@ function brkCard(me, mgr0) {
 
 /* ===================== back of house shoe racks: one rack per sales person per working day, going round all racks without stopping ===================== */
 const RACKS = (() => { const W = "Women", M = "Men", U = "Unisex", K = "Kids", D = "Display", r = (id, g, ...p) => ({ id, g, p }); return [
-  r("A 1", W, "Cloudtilt", "Cloudnova 2"), r("A 2", W, "Cloudnova 2", "Cloudzone"), r("A 3", W, "Cloudzone 99", "Cloudmuse", "The Roger Advantage"), r("A 4", W, "The Roger Advantage", "The Roger Clubhouse", "The Roger Pro 3"),
-  r("A 5", W, "The Roger Pro 3 Clay", "Cloud X 5", "The Roger Clubhouse"), r("A 6", W, "The Roger Pro 3 Clay", "Cloud X 5", "Cloud X Tempo"), r("A 7", W, "Cloud X Tempo", "Cloudpulse 2", "Cloudsurfer Next"), r("A 8", W, "Cloudsurfer 2", "Cloudsurfer Max"),
-  r("A 9", W, "Cloudswift 4", "Cloudflow 5", "Cloudsurfer Next"), r("A 10", W, "Cloudsoma", "Cloudsoma Moc", "Cloudsoma Hike"), r("A 11", W, "Cloudsoma Hike", "Cloudrunner 3"), r("A 12", W, "Cloudrunner 3", "Cloudmonster 3"), r("A 13", W, "Cloudmonster 3", "Cloudmonster 3 Hyper", "Cloudrunner 3 Max"),
+  r("A 1", W, "Cloudswift 4", "Cloud 6 Coast"), r("A 2", W, "Cloudtilt"), r("A 3", W, "Cloudtilt", "Cloudzone"), r("A 4", W, "Cloudzone 99", "Cloudmuse", "The Roger Advantage"),
+  r("A 5", W, "The Roger Advantage", "The Roger Clubhouse", "The Roger Pro 3"), r("A 6", W, "The Roger Pro 3", "The Roger Pro 3 Clay", "Cloud X 5"), r("A 7", W, "Cloud X 5", "Cloud X Tempo"), r("A 8", W, "Cloud X Tempo", "Cloudpulse 2"),
+  r("A 9", W, "Cloudsurfer 2", "Cloudsurfer Max"), r("A 10", W, "Cloudsurfer Next", "Cloudnova 2"), r("A 11", W, "Cloudnova 2", "Cloudsoma", "Cloudsoma Moc"), r("A 12", W, "Cloudsoma Hike", "Cloudrunner 3"), r("A 13", W, "Cloudrunner 3", "Cloudmonster 3"),
+  r("A 14", W, "Cloudmonster 3", "Cloudmonster 3 Hyper", "Cloudrunner 3 Max", "Cloudflow 5"),
   r("B 1", M, "Cloud 6"), r("B 2", M, "Cloud 6", "Cloud 6 Coast"), r("B 3", M, "Cloud 6 Coast", "Cloud 6 Versa", "Cloudtilt"), r("B 4", M, "Cloudtilt"), r("B 5", M, "Cloudnova 2", "Cloudzone"), r("B 6", M, "Cloudzone", "Cloudzone 99", "The Roger Clubhouse"),
   r("B 7", M, "The Roger Clubhouse", "The Roger Advantage"), r("B 8", M, "The Roger Advantage", "The Roger Pro 3", "The Roger Pro 3 Clay"), r("B 9", M, "The Roger Pro 3 Clay", "Cloudpulse 2", "Cloud X 5"), r("B 10", M, "Cloud X 5", "Cloud X Tempo"), r("B 11", M, "Cloud X Tempo", "Cloudswift 4"),
   r("B 12", M, "Cloudswift 4", "Cloudsurfer Max"), r("B 13", M, "Cloudsurfer Max", "Cloudsurfer 2", "Cloudsurfer Next"), r("B 14", M, "Cloudsurfer Next", "Cloudmonster 3"), r("B 15", M, "Cloudmonster 3", "Cloudmonster 3 Hyper", "Cloudsoma", "Cloudsoma Hike"),
