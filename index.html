@@ -2365,7 +2365,7 @@ const genOfItem = it => genGroup(it.g || GEN_OF[String(it.c)[1]]);
 let CATALOG = null, catLoading = null;
 function loadCatalog(force) {
   if (CATALOG && !force) return Promise.resolve(CATALOG);
-  if (!catLoading || force) catLoading = (async () => { try { if (S.mode === "cloud") { const d = await DB.doc("stock/catalog").get(); CATALOG = d.exists ? JSON.parse(d.data().json) : null; } else { const t = localStorage.getItem("sb-catalog"); CATALOG = t ? JSON.parse(t) : null; } } catch (e) { console.error(e); CATALOG = null; } return CATALOG; })();
+  if (!catLoading || force) catLoading = (async () => { try { if (S.mode === "cloud") { const d = await DB.doc("stock/catalog").get(); CATALOG = d.exists ? JSON.parse(d.data().json) : null; } else { const t = localStorage.getItem("sb-catalog"); CATALOG = t ? JSON.parse(t) : null; } } catch (e) { console.error(e); CATALOG = null; } await loadRecv(); return CATALOG; })();
   return catLoading;
 }
 async function saveCatalog(cat) { CATALOG = cat; catLoading = Promise.resolve(cat); const json = JSON.stringify(cat); if (S.mode === "cloud") await DB.doc("stock/catalog").set({ json, at: cat.at, date: cat.date }); else { try { localStorage.setItem("sb-catalog", json); } catch (e) {} } Data.saveCfg({ catalogDate: cat.date, catalogAt: cat.at }); }
@@ -2392,7 +2392,7 @@ const catAsof = cat => cat.asof || addDays(cat.date, -1);
 function stockNow(cat = CATALOG) {
   if (!cat) return null; const asof = catAsof(cat), sold = {}, miss = []; let upto = null;
   for (let x = addDays(asof, 1); x <= today(); x = addDays(x, 1)) { const d = salesDay(x); if (!d || !d.items) { if (x < today()) miss.push(x); continue; } upto = x; d.items.forEach(it => { const k = it.c + "|" + (it.z || ""); sold[k] = (sold[k] || 0) + it.q; }); }
-  const left = { ...sold }, rows = Object.values(cat.bc).map(([c, z, p, w]) => { const k = c + "|" + z, s = left[k] || 0; if (s) left[k] = 0; return [c, z, Math.max(0, p - s), w || 0]; }), by = {}; rows.forEach(r => { by[r[0] + "|" + r[1]] = (by[r[0] + "|" + r[1]] || 0) + r[2]; });
+  const got = recvAfter(asof), left = { ...sold }, rows = Object.entries(cat.bc).map(([b, [c, z, p, w]]) => { const k = c + "|" + z, s = left[k] || 0, r = got[b] || 0; if (s) left[k] = 0; return [c, z, Math.max(0, p + r - s), Math.max(0, (w || 0) - r)]; }), by = {}; rows.forEach(r => { by[r[0] + "|" + r[1]] = (by[r[0] + "|" + r[1]] || 0) + r[2]; });
   return { rows, by, asof, upto, miss: upto ? miss.filter(x => x < upto) : [] };
 }
 const stockLabel = (st, ar) => st.upto ? `${ar ? "المخزون بعد مبيعات" : "Stock after sales up to"} <b>${fmtD(st.upto)}</b>` : `${ar ? "المخزون في نهاية يوم" : "Stock at the end of"} <b>${fmtD(st.asof)}</b>`;
@@ -2620,6 +2620,42 @@ HOOKS.salesup = app => {
     if (SF.names && Object.keys(SF.names).length) Data.saveCfg({ itemNames: SF.names });      // remember the clean model names for later files that come without the stock sheet
     SF = null; toast(T("saved")); render(); };
 };
+
+/* ===================== receiving a delivery: a file of barcodes and quantities is added to the live stock =====================
+   A delivery counts when its date is after the day the stock list is "as of". A newer stock list already holds it, so it is then left out by itself. */
+let RECV = { list: [] };
+async function loadRecv() { try { if (S.mode === "cloud") { const d = await DB.doc("stock/recv").get(); RECV = d.exists ? JSON.parse(d.data().json) : { list: [] }; } else { const t = localStorage.getItem("sb-recv"); RECV = t ? JSON.parse(t) : { list: [] }; } } catch (e) { console.error(e); RECV = { list: [] }; } RECV.list = RECV.list || []; return RECV; }
+async function saveRecv() { const json = JSON.stringify(RECV); if (S.mode === "cloud") await DB.doc("stock/recv").set({ json, at: Date.now() }); else { try { localStorage.setItem("sb-recv", json); } catch (e) {} } }
+function recvAfter(asof) { const m = {}; (RECV.list || []).forEach(d => { if (d.date > asof) Object.entries(d.lines || {}).forEach(([b, q]) => { m[b] = (m[b] || 0) + q; }); }); return m; }
+function parseRecv(sheets, cat) { if (sheets.length && !Array.isArray(sheets[0][0])) sheets = [sheets];
+  for (const rows of sheets) { const hi = rows.findIndex(r => r.some(c => /^(bar ?code|ean|upc)$/i.test(String(c).trim())) && r.some(c => /^(qty|quantity|units|pcs)\b/i.test(String(c).trim()))); if (hi < 0) continue;
+    const H = rows[hi].map(c => String(c).trim()), cB = H.findIndex(h => /^(bar ?code|ean|upc)$/i.test(h)), cQ = H.findIndex(h => /^(qty|quantity|units|pcs)\b/i.test(h)), lines = {};
+    rows.slice(hi + 1).forEach(r => { const b = String(r[cB] ?? "").trim().replace(/\.0$/, ""), q = Math.round(num(r[cQ]) || 0); if (!/^\d{6,}$/.test(b) || !q) return; lines[b] = (lines[b] || 0) + q; });
+    const ent = Object.entries(lines); if (!ent.length) continue; const cats = {}, gens = {}, miss = []; let units = 0, known = 0;
+    ent.forEach(([b, q]) => { units += q; const v = cat.bc[b]; if (!v) { miss.push([b, q]); return; } known += q; const info = cat.codes[v[0]] || [], c = CAT(v[0]), g = genGroup(info[1] || GEN_OF[v[0][1]]); cats[c] = (cats[c] || 0) + q; gens[g] = (gens[g] || 0) + q; });
+    return { lines, n: ent.length, units, known, miss, cats, gens }; }
+  return null; }
+function recvCard() { const ar = LANG === "ar", cat = CATALOG, p = R.rv, lead = iAmLead(), list = (RECV.list || []).slice().sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at), asof = cat ? catAsof(cat) : "";
+  if (!lead) return "";
+  return `<div class="card stack"><h3>${ar ? "استلام بضاعة" : "Receive a delivery"}</h3>
+    ${!cat ? `<p class="muted small">${ar ? "حمّل قائمة الأصناف والمخزون أولاً." : "Load the item list and stock first."}</p>` : `<p class="small muted">${ar ? "ارفع ملف الاستلام (باركود وكمية). تُضاف الكميات إلى المخزون مباشرة." : "Upload the delivery file (barcode and quantity). The units are added to the stock straight away."}</p>
+    <div class="field"><label for="rvDate">${ar ? "تاريخ الاستلام" : "Day it arrived"}</label><input class="in num" type="date" id="rvDate" value="${R.rvDate || today()}" max="${today()}"></div>
+    <label class="btn alt" style="text-align:center">${ar ? "اختر ملف الاستلام" : "Choose the delivery file"}<input type="file" id="rvFile" accept=".xlsx,.xls,.csv,.txt" hidden></label><div id="rvMsg" class="small muted" role="status">${esc(R.rvMsg || "")}</div>
+    ${p ? `<div class="stack" style="border-top:1px solid var(--line);padding-top:10px"><b>${esc(p.ref)}</b>
+      <table class="t num"><tr><td style="text-align:start">${ar ? "السطور" : "Lines"}</td><td>${p.n}</td></tr><tr><td style="text-align:start">${ar ? "القطع" : "Units"}</td><td><b>${p.units}</b></td></tr>${Object.entries(p.cats).map(([k, v]) => `<tr><td style="text-align:start">${ar ? CAT_AR[k] || k : k}</td><td>${v}</td></tr>`).join("")}${Object.entries(p.gens).map(([k, v]) => `<tr><td style="text-align:start">${ar ? GEN_AR[k] || k : k}</td><td>${v}</td></tr>`).join("")}</table>
+      ${p.miss.length ? `<div class="banner" style="background:var(--warn-soft);color:var(--warn)">${ar ? `${p.miss.length} باركود (${p.units - p.known} قطعة) غير موجود في قائمة الأصناف، ولن يظهر في المخزون حتى تُحدَّث القائمة:` : `${p.miss.length} barcodes (${p.units - p.known} units) are not on the item list. They will not show in the stock until the list is updated:`} <span class="num">${p.miss.slice(0, 6).map(x => x[0]).join(", ")}${p.miss.length > 6 ? "…" : ""}</span></div>` : ""}
+      ${p.dup ? `<p class="small" style="color:var(--bad)">${ar ? "هذا الملف أُضيف من قبل بتاريخ" : "This file was already added, for"} ${fmtD(p.dup)}. ${ar ? "احذفه من القائمة أدناه أولاً إذا أردت إضافته مرة أخرى." : "Remove it from the list below first if you want to add it again."}</p>` : ""}
+      ${(R.rvDate || today()) <= asof ? `<p class="small" style="color:var(--bad)">${ar ? "تاريخ الاستلام ليس بعد تاريخ قائمة المخزون" : "The arrival day is not after the stock list date"} (${fmtD(asof)}). ${ar ? "قائمة المخزون تحتوي هذه البضاعة أصلاً، فلن تُضاف." : "The stock list already holds this delivery, so it will not be added on top."}</p>` : ""}
+      <button class="btn" id="rvAdd" ${p.dup ? "disabled" : ""}>${ar ? `أضف ${p.known} قطعة إلى المخزون` : `Add ${p.known} units to the stock`}</button></div>` : ""}`}
+    ${list.length ? `<div class="stack" style="border-top:1px solid var(--line);padding-top:10px"><b>${ar ? "البضاعة المستلمة" : "Deliveries received"}</b>${list.map(d => `<div class="row"><span class="grow"><b>${fmtD(d.date)} · <span class="num">${d.units}</span> ${ar ? "قطعة" : "units"}</b><div class="small muted">${esc(d.ref || "")} · ${esc(sName(d.by))}${cat && d.date <= asof ? ` · ${ar ? "ضمن قائمة المخزون الآن" : "now inside the stock list"}` : ""}</div></span><button class="btn sm alt" data-rvdel="${d.id}">${ar ? "حذف" : "Remove"}</button></div>`).join("")}</div>` : ""}</div>`; }
+function recvHooks(app) { const ar = LANG === "ar", f = $("#rvFile", app), dt = $("#rvDate", app); if (dt) dt.onchange = () => { R.rvDate = dt.value; render(); };
+  if (f) f.onchange = async e => { const file = e.target.files[0]; if (!file) return; const msg = $("#rvMsg", app); msg.textContent = ar ? "جارٍ القراءة…" : "Reading…";
+    try { const p = parseRecv(await readBook(file), CATALOG); if (!p) { R.rv = null; R.rvMsg = ar ? "لم أجد عمودي الباركود والكمية في هذا الملف." : "I could not find a Barcode column and a Qty column in this file."; render(); return; }
+      p.ref = file.name.replace(/\.[a-z0-9]+$/i, ""); const same = (RECV.list || []).find(d => d.ref === p.ref && d.units === p.units); p.dup = same ? same.date : null; R.rv = p; R.rvMsg = ""; render(); }
+    catch (er) { console.error(er); R.rv = null; R.rvMsg = ar ? "تعذّرت قراءة الملف." : "The file could not be read."; render(); } };
+  const add = $("#rvAdd", app); if (add) add.onclick = async () => { const p = R.rv; if (!p) return; add.disabled = true; try { await loadRecv(); RECV.list.push({ id: Date.now().toString(36), date: R.rvDate || today(), ref: p.ref, at: Date.now(), by: ME, units: p.units, known: p.known, lines: p.lines }); await saveRecv(); R.rv = null; toast(ar ? "أُضيفت البضاعة إلى المخزون" : "Delivery added to the stock"); } catch (er) { console.error(er); toast(ar ? "تعذّر الحفظ" : "Could not save"); } render(); };
+  app.querySelectorAll("[data-rvdel]").forEach(b => b.onclick = () => ask(ar ? "حذف هذا الاستلام؟ ستُطرح كمياته من المخزون." : "Remove this delivery? Its units come off the stock again.", "", ar ? "حذف" : "Remove", async () => { try { await loadRecv(); RECV.list = RECV.list.filter(d => d.id !== b.dataset.rvdel); await saveRecv(); } catch (er) { console.error(er); } render(); }, true)); }
+{ const v0 = VIEWS.salesup, h0 = HOOKS.salesup; VIEWS.salesup = (me, mgr) => v0(me, mgr) + recvCard(); HOOKS.salesup = app => { h0 && h0(app); recvHooks(app); }; }
 
 /* ===================== sales dashboard: open to the whole team ===================== */
 const daySales = date => { const f = salesDay(date); if (f && f.sales != null) return f.sales; const r = dsrRec(date); return r ? num(r.data.sales) : null; };
