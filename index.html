@@ -957,6 +957,7 @@ function inputHtml(fd, val, idp = "wz") {
   return `<input class="big" id="${id}" autocomplete="off" placeholder="${T("typeHere")}" value="${esc(val)}">`;
 }
 function renderField() {
+  if (typeof refundGate === "function" && refundGate()) return;
   const f = W.f, fields = W.fields, n = fields.length;
   if (W.i >= n) return finishForm();
   const fd = fields[W.i];
@@ -2766,6 +2767,56 @@ HOOKS.msale = app => {
 /* on the home page: the way in for everyone, and for the managers what still has to be keyed */
 function msaleCard(me) { msWatch(); const ar = LANG === "ar", lead = iAmLead(), wait = msList().filter(x => !x.posAt && (lead || x.by === ME)), old = wait.length ? Math.min(...wait.map(x => x.at)) : 0;
   return `<button class="task" data-go="msale" style="border-inline-start-color:${wait.length ? "var(--warn)" : "var(--line)"}"><span class="grow"><b>${ar ? "النظام متوقف؟ بيع يدوي" : "POS down? Manual sale"}</b><small>${wait.length ? (ar ? `${wait.length} بانتظار الإدخال في النظام · الأقدم منذ ${msAge(old)}` : `${wait.length} waiting to be entered in the POS · oldest ${msAge(old)} ago`) : (ar ? "امسح، صوّر الإيصال، احفظ" : "Scan, photo of the slip, save")}</small></span>${ICON.chev}</button>`; }
+
+/* ===================== refund log from one photo of the refund receipt =====================
+   The receipt is read as text. The date, time, document number, item code, quantity, amount and payment type go into the form,
+   the item name comes from the item list, and the person only checks the result and saves. */
+function parseRefund(text) { const T0 = String(text || ""), U = T0.toUpperCase(), out = { items: [] };
+  let m = U.match(/(20\d{2})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(\d{1,2})/); if (m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31) out.date = `${m[1]}-${pad2(+m[2])}-${pad2(+m[3])}`;
+  m = U.match(/(\d{1,2})\s*[:.]\s*(\d{2})\s*(AM|PM)/); if (m) { let h = +m[1] % 12; if (m[3] === "PM") h += 12; out.time = `${pad2(h)}:${m[2]}`; }
+  m = U.match(/DOC\.?\s*N[O0]\.?\s*[:.]?\s*(\d{6,})/) || U.match(/\b(21\d{8})\b/); if (m) out.doc = m[1];
+  U.split("\n").forEach(line => { const k = line.replace(/\s+/g, "").match(/^[^0-9\-]{0,2}(-?\d{1,2})[X×]([0-9A-Z]{10,12})/); if (!k) return; const shapes = codeShapes(k[2]), cat = CATALOG, code = (cat && shapes.find(c => cat.codes[c])) || shapes[0] || k[2].slice(0, 11), amt = (line.match(/-?\d[\d,]*\.\d{2}/g) || []).pop(); out.items.push({ code, qty: Math.abs(+k[1]) || 1, amt: amt ? Math.abs(num(amt)) : null }); });
+  const money2 = re => { const k = U.match(re); return k ? Math.abs(num(k[1])) : null; };
+  out.total = money2(/NET\s*AMT\s*\(?IN\.?\s*VAT\)?[^\d\-]*(-?\d[\d,]*\.\d{2})/) ?? money2(/GROSS\s*AMOUNT[^\d\-]*(-?\d[\d,]*\.\d{2})/) ?? (out.items.length && out.items.every(i => i.amt != null) ? out.items.reduce((a, i) => a + i.amt, 0) : null);
+  m = U.match(/(CASH|MADA|VISA|MASTER\s*CARD|AMEX|AMERICAN EXPRESS)\s*\(?\s*SAR/); if (m) out.pay = m[1].replace(/\s/g, "")[0] + m[1].replace(/\s/g, "").slice(1).toLowerCase();
+  out.refund = /-\s*\d[\d,]*\.\d{2}/.test(U); return out; }
+async function readRefundPhoto(file) { const im = new Image(); im.src = URL.createObjectURL(file); await im.decode(); const w = await scanWorker(), sw = im.naturalWidth, sh = im.naturalHeight; let best = null, score = -1;
+  for (const [psm, W0] of [["6", 1900], ["4", 1900], ["6", 2600]]) { if (w.psm !== psm) { await w.setParameters({ tessedit_pageseg_mode: psm }); w.psm = psm; }
+    const { data } = await w.recognize(frameCanvas(im, sw, sh, [0, 0, sw, sh], W0, 0)), p = parseRefund(data.text), sc = (p.doc ? 2 : 0) + (p.items.length ? 2 : 0) + (p.total != null ? 2 : 0) + (p.date ? 1 : 0) + (p.time ? 1 : 0) + (p.pay ? 1 : 0);
+    if (best && p) { ["date", "time", "doc", "ref", "total", "pay"].forEach(k => { if (best[k] == null && p[k] != null) best[k] = p[k]; }); if (!best.items.length && p.items.length) best.items = p.items; }
+    if (sc > score && !best) best = p; score = Math.max(score, sc);
+    if (best.doc && best.items.length && best.total != null && best.date && best.time) break; }
+  if (best && !best.pay) { await w.setParameters({ tessedit_pageseg_mode: "11" }); w.psm = "11"; const { data } = await w.recognize(frameCanvas(im, sw, sh, [0, 0, sw, sh], 1900, 0)), p = parseRefund(data.text); ["pay", "date", "time", "doc", "total"].forEach(k => { if (best[k] == null && p[k] != null) best[k] = p[k]; }); }
+  if (best) { best.ref = null; try { for (const [box, W0] of [[[0, 0, sw, sh * 0.45], 1600], [[0, 0, sw, sh], 1900], [[0, 0, sw, sh * 0.45], 2400]]) { const hit = (await readCodes(frameCanvas(im, sw, sh, box, W0, 0))).map(x => String(x).trim()).find(x => /^\d{2}[A-Z]\d{8,12}$/.test(x)); if (hit) { best.ref = hit; break; } } } catch (e) {} }
+  URL.revokeObjectURL(im.src); return best; }
+function refundGate() { if (!W || W.id !== "refund" || W.editId || W.existing) return false;
+  if (W.editOne != null) { if (W.i === W.editOne) return false; W.editOne = null; W.review = true; W.i = 0; }
+  if (W.review) { refundReview(); return true; }
+  if (!W.scanAsked) { refundAsk(); return true; }
+  return false; }
+function refundAsk(msg) { const ar = LANG === "ar";
+  const el = wizShell(L(W.f.title), 0, `<div class="q">${ar ? "صوّر فاتورة الاسترجاع" : "Take one photo of the refund receipt"}</div><p class="hint">${ar ? "من أعلى الفاتورة إلى الإجمالي، والنص واضح. يقرأ التطبيق الباقي." : "From the top of the receipt down to the total, with the text sharp. The app reads the rest."}</p>
+    <label class="btn" style="min-height:72px;font-size:1.2rem;display:flex;align-items:center;justify-content:center">${ar ? "التقط صورة" : "Take a photo"}<input type="file" id="rfCam" accept="image/*" capture="environment" hidden></label>
+    <label class="btn alt" style="min-height:56px;display:flex;align-items:center;justify-content:center">${ar ? "ارفع صورة" : "Upload a picture"}<input type="file" id="rfUp" accept="image/*" hidden></label>
+    <p id="rfMsg" role="status" class="${msg ? "" : "muted"}" style="${msg ? "color:var(--bad)" : ""}">${esc(msg || "")}</p>`, `<button class="btn alt" id="rfHand">${ar ? "اكتب يدوياً" : "Type it by hand"}</button>`);
+  $("#rfHand", el).onclick = () => { W.scanAsked = true; renderWiz(); };
+  $("#rfCam", el).onchange = $("#rfUp", el).onchange = async e => { const f = e.target.files[0]; if (!f) return; const box = $("#rfMsg", el); box.className = "muted"; box.style.color = ""; box.textContent = ar ? "جارٍ قراءة الفاتورة…" : "Reading the receipt…";
+    try { await loadCatalog().catch(() => null); const p = await readRefundPhoto(f); if (!W || W.id !== "refund") return;
+      if (!p || (!p.doc && !p.items.length && p.total == null)) return refundAsk(ar ? "لم أتمكن من قراءة الفاتورة. قرّب الكاميرا وأعد المحاولة، أو اكتب يدوياً." : "I could not read the receipt. Hold the phone closer and try again, or type it by hand.");
+      const cat = CATALOG, d = W.data, codes = p.items.map(i => i.code); W.read = p;
+      if (p.date && p.date <= today()) W.date = p.date; if (p.time) d.time = p.time; if (p.doc) d.invoice = p.doc;
+      if (codes.length) { d.code = codes.join(", "); d.desc = p.items.map(i => (cat && cat.codes[i.code] ? cat.codes[i.code][0] : "")).filter(Boolean).join(", "); d.qty = String(p.items.reduce((a, i) => a + i.qty, 0)); }
+      if (p.total != null) d.value = String(p.total); d.onSystem = "y"; d.remarks = [p.pay, p.ref && "Ref " + p.ref].filter(Boolean).join(" · ");
+      W.scanAsked = true; W.review = true; renderWiz(); }
+    catch (er) { console.error(er); refundAsk(ar ? "تعذّرت قراءة الصورة. حاول مرة أخرى أو اكتب يدوياً." : "The photo could not be read. Try again, or type it by hand."); } }; }
+function refundReview() { const ar = LANG === "ar", d = W.data, need = ["time", "invoice", "code", "desc", "qty", "value", "onSystem", "staff"], show = v => v === "y" ? T("yes") : v === "n" ? T("no") : v;
+  const rows = W.fields.map((fd, i) => { let v = d[fd.k]; if (fd.t === "staff" && v) v = sName(v); if (fd.t === "money" && v !== "" && v != null) v = money(v); const miss = (v === "" || v == null) && need.includes(fd.k);
+    return `<button class="row" data-rf="${i}" style="text-align:start;width:100%;background:${miss ? "var(--warn-soft)" : "none"};border:0;border-top:1px solid var(--line);padding:12px 4px"><span class="grow"><span class="small muted">${esc(L(fd.q))}</span><br><b style="font-size:1.08rem;${miss ? "color:var(--warn)" : ""}">${v === "" || v == null ? (miss ? (ar ? "لم يُقرأ. اضغط للكتابة" : "Not read. Tap to type") : "–") : esc(show(v))}</b></span>${ICON.chev}</button>`; }).join("");
+  const missing = W.fields.findIndex(fd => need.includes(fd.k) && (d[fd.k] === "" || d[fd.k] == null));
+  const el = wizShell(L(W.f.title), 1, `<div class="q">${ar ? "راجع ثم احفظ" : "Check, then save"}</div><p class="hint">${ar ? "اضغط أي سطر لتصحيحه." : "Tap any line to correct it."}</p><div>${rows}</div>`, `<button class="btn alt" id="rfAgain">${ar ? "صوّر مرة أخرى" : "New photo"}</button><button class="btn" id="rfSave">${T("finish")}</button>`);
+  el.querySelectorAll("[data-rf]").forEach(b => b.onclick = () => { W.review = false; W.editOne = +b.dataset.rf; W.i = W.editOne; W.dir = 1; renderWiz(); });
+  $("#rfAgain", el).onclick = () => { W.review = false; W.scanAsked = false; renderWiz(); };
+  $("#rfSave", el).onclick = () => { if (missing >= 0) { toast(ar ? "أكمل السطور الملوّنة" : "Fill the highlighted lines first"); return; } W.review = false; finishForm(); }; }
 
 /* ===================== sales dashboard: open to the whole team ===================== */
 const daySales = date => { const f = salesDay(date); if (f && f.sales != null) return f.sales; const r = dsrRec(date); return r ? num(r.data.sales) : null; };
