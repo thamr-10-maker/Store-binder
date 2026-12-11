@@ -1509,6 +1509,13 @@ function parseBudgetRows(rows, ym) {          // rows of [date, ..., amount]  or
   rows.forEach(r => { const di = r.findIndex(c => anyToYmd(c)); if (di < 0) return; const d = anyToYmd(r[di]); let amt = null; for (let j = r.length - 1; j > di; j--) { const v = num(r[j]); if (v !== null && typeof r[j] !== "string" || (typeof r[j] === "string" && /^[\d,.\s]+$/.test(r[j]) && v !== null)) { amt = v; break; } } if (amt !== null) { out[d] = amt; n++; } });
   return { days: out, n };
 }
+/* the company's yearly budget workbook: one sheet per store, each month in its own block ("JANUARY 2027", then "Fri 01" and the day's budget beside it) */
+const FY_MONTHS = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
+function parseFYSheet(rows) { const days = {}; let n = 0;
+  rows.forEach((r, ri) => r.forEach((c, ci) => { const m = String(c ?? "").trim().toUpperCase().match(/^([A-Z]+)\s+(20\d{2})$/); if (!m) return; const mi = FY_MONTHS.indexOf(m[1]); if (mi < 0) return;
+    for (let k = ri + 1; k < Math.min(rows.length, ri + 36); k++) { const d = String((rows[k] || [])[ci] ?? "").trim().match(/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*\s+(\d{1,2})$/i); if (!d) continue; const v = num((rows[k] || [])[ci + 1]); if (v === null) continue; days[`${m[2]}-${pad2(mi + 1)}-${pad2(+d[1])}`] = Math.round(v * 100) / 100; n++; } }));
+  return { days, n }; }
+function pickFYSheet(names) { const st = (S.cfg && S.cfg.store) || {}, hay = `${st.name || ""} ${st.code || ""}`.toLowerCase(), score = n => n.toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 3 && hay.includes(w)).length; const best = names.map(n => [n, score(n)]).sort((a, b) => b[1] - a[1])[0]; return best && best[1] > 0 ? best[0] : null; }
 function saveBudgetDays(days) { const byM = {}; Object.entries(days).forEach(([d, v]) => { (byM[ymOf(d)] = byM[ymOf(d)] || {})[d.slice(8)] = v; }); Object.entries(byM).forEach(([ym, dd]) => { const doc = clone(S.budgets[ym] || { ym, days: {} }); doc.ym = ym; doc.days = Object.assign({}, doc.days, dd); doc.by = ME; doc.at = Date.now(); Data.saveDoc("budget", ym, doc); }); }
 VIEWS.budget = () => {
   const ym = R.ym || ymOf(today()), ar = LANG === "ar", last = new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).getDate(), b = (S.budgets[ym] && S.budgets[ym].days) || {}, tot = monthBudget(ym), set = Object.values(b).filter(v => num(v) !== null).length;
@@ -1527,7 +1534,11 @@ HOOKS.budget = app => {
   app.querySelectorAll("[data-bd]").forEach(i => i.onchange = () => saveBudgetDays({ [`${ym}-${i.dataset.bd}`]: i.value.trim() === "" ? "" : (num(i.value) ?? "") }));
   $("#bgSplit", app).onchange = e => Data.saveCfg({ budgetSplit: e.target.checked });
   const take = rows => { const r = parseBudgetRows(rows, ym); if (!r.n) return msg(LANG === "ar" ? "لم أجد أي مبالغ." : "No dates with amounts were found.", true); saveBudgetDays(r.days); const first = Object.keys(r.days).sort()[0]; R.ym = ymOf(first); toast(`${r.n} ${LANG === "ar" ? "يوماً تم تحميلها" : "days loaded"}`); render(); };
-  $("#bgFile", app).onchange = async e => { const f = e.target.files[0]; if (!f) return; msg("…"); try { take(await readSheetRows(f)); } catch (er) { msg(er.message || String(er), true); } };
+  $("#bgFile", app).onchange = async e => { const f = e.target.files[0]; if (!f) return; msg("…"); try {
+      if (/\.xls[xm]?$/i.test(f.name || "")) { const X = await loadXlsx(), wb = X.read(await f.arrayBuffer(), { type: "array" }), parsed = wb.SheetNames.map(n => [n, parseFYSheet(X.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" }))]).filter(x => x[1].n >= 28);
+        if (parsed.length) { const want = parsed.length === 1 ? parsed[0][0] : pickFYSheet(parsed.map(x => x[0])); if (!want) return msg((LANG === "ar" ? "لم أجد ورقة هذا المتجر في الملف. الأوراق: " : "I could not find this store's sheet in the file. Sheets: ") + parsed.map(x => x[0]).join(", "), true);
+          const r = parsed.find(x => x[0] === want)[1], live = Object.fromEntries(Object.entries(r.days).filter(([, v]) => v > 0)); saveBudgetDays(live); const ks = Object.keys(live).sort(), tot = Object.values(live).reduce((a, v) => a + v, 0); R.ym = ymOf(ks[0]); toast(`${want}: ${ks.length} ${LANG === "ar" ? "يوماً" : "days loaded"}`); render(); setTimeout(() => { const m2 = $("#bgMsg"); if (m2) { m2.textContent = `${want}: ${ks.length} ${LANG === "ar" ? "يوماً، من" : "days, from"} ${fmtD(ks[0])} ${LANG === "ar" ? "إلى" : "to"} ${fmtD(ks[ks.length - 1])}. ${LANG === "ar" ? "الإجمالي" : "Total"} ${money(Math.round(tot))} ${dsrCfg().budgetCur}.`; m2.style.color = "var(--ok)"; } }, 80); return; } }
+      take(await readSheetRows(f)); } catch (er) { msg(er.message || String(er), true); } };
   $("#bgPasteGo", app).onclick = () => take($("#bgPaste", app).value.split("\n").map(l => l.trim()).filter(Boolean).map(l => l.includes("\t") ? l.split("\t") : l.split(/\s{2,}|;|\s(?=\d[\d,.]*$)/)).map(r => r.map(c => c.trim())));
 };
 
