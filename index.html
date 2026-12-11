@@ -1678,7 +1678,9 @@ function myDayCard(me) {
 }
 
 /* ===================== daily sales report (same sums as the company DSR file) ===================== */
-const dsrCfg = () => Object.assign({ rate: 0.9778, atv: 800, upt: 1.4, conv: 14, budgetCur: "AED" }, (S.cfg && S.cfg.dsr) || {});
+const dsrCfg = () => Object.assign({ rate: 0.9778, atv: 800, upt: 1.4, conv: 14, conv27: 15, budgetCur: "AED" }, (S.cfg && S.cfg.dsr) || {});
+const FY27 = d => String(d) >= "2027-01-01";                       // from FY27: the store's new conversion target, and UPT is no longer reported
+const convTarget = d => { const c = dsrCfg(); return FY27(d) ? +c.conv27 : +c.conv; };
 const targetAED = d => { const b = budgetOf(d), c = dsrCfg(); return b === null ? null : c.budgetCur === "AED" ? b : b * c.rate; };
 const targetSAR = d => { const b = budgetOf(d), c = dsrCfg(); return b === null ? null : c.budgetCur === "AED" ? b / c.rate : b; };
 const monthTargetSAR = ym => { let t = 0; for (let i = 1; i <= 31; i++) { const v = targetSAR(`${ym}-${pad2(i)}`); if (v !== null) t += v; } return t; };
@@ -1693,7 +1695,7 @@ FORM_ORDER.push("dsr");
 function dsrCalc(date) {
   const c = dsrCfg(), r = dsrRec(date), d = r ? r.data : {}, n = (o2, k) => { const v = num(o2[k]); return v === null ? 0 : v; }, kpi = (a, t) => ({ a, t, v: a !== null && t ? a / t - 1 : null });
   const pack = (sales, inv, units, foot, tgt, has) => { const aed = sales * c.rate; return { has, salesSAR: sales, inv, units, foot,
-    sales: kpi(has ? aed : null, tgt || null), atv: kpi(has && inv ? aed / inv : null, c.atv * c.rate), upt: kpi(has && inv ? units / inv : null, +c.upt), conv: kpi(has && foot ? inv / foot : null, c.conv / 100) }; };
+    sales: kpi(has ? aed : null, tgt || null), atv: kpi(has && inv ? aed / inv : null, c.atv * c.rate), upt: kpi(has && inv ? units / inv : null, +c.upt), conv: kpi(has && foot ? inv / foot : null, convTarget(date) / 100), noUpt: FY27(date) }; };
   let s = 0, iv = 0, un = 0, ft = 0, tg = 0, days = 0;
   for (let x = date.slice(0, 8) + "01"; x <= date; x = addDays(x, 1)) { const t = targetAED(x); if (t !== null) tg += t; const rr = dsrRec(x); if (rr) { days++; s += n(rr.data, "sales"); iv += n(rr.data, "inv"); un += n(rr.data, "units"); ft += n(rr.data, "foot"); } }
   return { date, day: pack(n(d, "sales"), n(d, "inv"), n(d, "units"), n(d, "foot"), targetAED(date), !!r), mtd: pack(s, iv, un, ft, tg, days > 0), days, rec: r };
@@ -1701,7 +1703,7 @@ function dsrCalc(date) {
 const fInt = v => (v === null || v === undefined ? "-" : Math.round(v).toLocaleString("en-US"));
 const fPct = (v, sign) => (v === null || v === undefined ? "-" : (sign && v > 0 ? "+" : "") + (v * 100).toFixed(1) + "%");
 const f2 = v => (v === null || v === undefined ? "-" : v.toFixed(2));
-const dsrRows = b => [["Sales (AED)", fInt(b.sales.a), fInt(b.sales.t), b.sales.v], ["ATV (AED)", fInt(b.atv.a), fInt(b.atv.t), b.atv.v], ["UPT", f2(b.upt.a), f2(b.upt.t), b.upt.v], ["Conversion", fPct(b.conv.a), fPct(b.conv.t), b.conv.v]];
+const dsrRows = b => [["Sales (AED)", fInt(b.sales.a), fInt(b.sales.t), b.sales.v], ["ATV (AED)", fInt(b.atv.a), fInt(b.atv.t), b.atv.v], ["UPT", f2(b.upt.a), f2(b.upt.t), b.upt.v], ["Conversion", fPct(b.conv.a), fPct(b.conv.t), b.conv.v]].filter(r => !(b.noUpt && r[0] === "UPT"));
 const longDate = d => `${+d.slice(8)} ${MON[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}`;
 const dsrTitle = () => `DAILY SALES REPORT | ${(S.cfg && S.cfg.store && S.cfg.store.name) || ""}`;
 function dsrText(k) {
@@ -1745,7 +1747,8 @@ VIEWS.dsr = () => {
       ${x.inv !== "" && x.units !== "" ? `<button class="btn sm alt" data-cp="${esc(x.inv)}\t${esc(x.units)}">${ar ? "نسخ الفواتير والقطع معاً (J و K)" : "Copy Invoices and Units together (J and K)"}</button>` : ""}</div>` : ""}
     <div class="card stack"><h3>${ar ? "إعدادات التقرير" : "Report settings"}</h3>
       <div class="row"><div class="field grow"><label for="dc_rate">SAR → AED</label><input class="in num" id="dc_rate" inputmode="decimal" value="${esc(c.rate)}"></div><div class="field grow"><label for="dc_atv">ATV target (SAR)</label><input class="in num" id="dc_atv" inputmode="decimal" value="${esc(c.atv)}"></div></div>
-      <div class="row"><div class="field grow"><label for="dc_upt">UPT target</label><input class="in num" id="dc_upt" inputmode="decimal" value="${esc(c.upt)}"></div><div class="field grow"><label for="dc_conv">Conversion target (%)</label><input class="in num" id="dc_conv" inputmode="decimal" value="${esc(c.conv)}"></div></div>
+      <div class="row"><div class="field grow"><label for="dc_upt">UPT target</label><input class="in num" id="dc_upt" inputmode="decimal" value="${esc(c.upt)}"></div><div class="field grow"><label for="dc_conv">Conversion target 2026 (%)</label><input class="in num" id="dc_conv" inputmode="decimal" value="${esc(c.conv)}"></div></div>
+      <div class="field"><label for="dc_conv27">${ar ? "هدف التحويل من 2027 (%)" : "Conversion target from 2027 (%)"}</label><input class="in num" id="dc_conv27" inputmode="decimal" value="${esc(c.conv27)}"></div><p class="small muted">${ar ? "من 1 يناير 2027 لا يظهر UPT في التقرير." : "From 1 January 2027 the report no longer shows UPT."}</p>
       <div class="field"><label for="dc_cur">${ar ? "عملة الأهداف التي حمّلتها في صفحة الأهداف" : "The budget figures loaded on the Budget page are in"}</label><select class="in" id="dc_cur"><option value="AED" ${c.budgetCur === "AED" ? "selected" : ""}>AED</option><option value="SAR" ${c.budgetCur === "SAR" ? "selected" : ""}>SAR</option></select></div></div>`;
 };
 HOOKS.dsr = app => {
@@ -1758,7 +1761,7 @@ HOOKS.dsr = app => {
   $("#dsCopy", app).onclick = () => copy(dsrText(k));
   $("#dsPic", app).onclick = async () => { const b = await dsrImage(k); if (await saveBlob(b, `DSR_${d}.png`)) toast(T("saved")); };
   app.querySelectorAll("[data-cp]").forEach(b => b.onclick = () => copy(b.dataset.cp));
-  [["rate", "dc_rate"], ["atv", "dc_atv"], ["upt", "dc_upt"], ["conv", "dc_conv"]].forEach(([key, id]) => { const e = $("#" + id, app); e.onchange = () => { const v = num(e.value); if (v !== null && v > 0) Data.saveCfg({ dsr: { [key]: v } }); }; });
+  [["rate", "dc_rate"], ["atv", "dc_atv"], ["upt", "dc_upt"], ["conv", "dc_conv"], ["conv27", "dc_conv27"]].forEach(([key, id]) => { const e = $("#" + id, app); e.onchange = () => { const v = num(e.value); if (v !== null && v > 0) Data.saveCfg({ dsr: { [key]: v } }); }; });
   $("#dc_cur", app).onchange = e => Data.saveCfg({ dsr: { budgetCur: e.target.value } });
 };
 /* yesterday's report fills the Daily Huddle */
