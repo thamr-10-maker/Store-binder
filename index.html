@@ -2151,11 +2151,17 @@ function compSuggest() { const out = [], t = today(); let ws = addDays(weekStart
   return out; }
 
 /* ---- the page ---- */
+const LV_TOPEN = {};
 function lvCalendar(who, ar) { const y = LV_YEAR, mine = lvList().filter(x => x.who === who && lvLive(x)), all = lvList().filter(lvLive), dn = ar ? ["ح", "ن", "ث", "ر", "خ", "ج", "س"] : ["S", "M", "T", "W", "T", "F", "S"];
   let h = ""; for (let m = 0; m < 12; m++) { const first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate(); let cells = dn.map(x => `<span class="muted" style="font-size:.7rem;text-align:center">${x}</span>`).join("") + "<span></span>".repeat(first);
     for (let d = 1; d <= days; d++) { const ds = `${y}-${pad2(m + 1)}-${pad2(d)}`, se = seasonOf(ds), me = mine.some(x => x.from <= ds && ds <= x.to), n = all.filter(x => x.from <= ds && ds <= x.to).length, sel = R.lf && ds >= R.lf && ds <= (R.lt || R.lf), kd = KEY_DAYS[ds];
       cells += `<button data-day="${ds}" ${kd ? `title="${esc(kd[ar ? 1 : 0])}"` : ""} style="position:relative;aspect-ratio:1;border-radius:8px;border:${sel ? "2px solid var(--ink)" : kd ? "1px solid var(--ink)" : "1px solid transparent"};background:${me ? "var(--ink)" : se ? se.c : "transparent"};color:${me ? "var(--bg)" : "var(--ink)"};font-weight:${me || kd ? 700 : 400};font-size:.82rem;padding:0" class="num">${d}${n ? `<i style="position:absolute;top:1px;inset-inline-end:2px;font-style:normal;font-size:.58rem;font-weight:700;color:${me ? "var(--bg)" : "var(--bad)"}">${n}</i>` : ""}</button>`; }
-    h += `<div class="card" style="padding:10px"><b>${(ar ? LV_MON_AR : LV_MON)[m]}</b><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin-top:6px">${cells}</div></div>`; }
+    let tgt = "", wk = "";
+    if (iAmLead() && typeof targetAED === "function") { const rows = []; let tot = 0, any = false; for (let d = 1; d <= days; d++) { const v = targetAED(`${y}-${pad2(m + 1)}-${pad2(d)}`), r = Math.floor((first + d - 1) / 7); rows[r] = rows[r] || { f: d, t: d, v: 0 }; rows[r].t = d; if (v !== null) { any = true; tot += v; rows[r].v += v; } }
+      if (any) { const nf = v => Math.round(v).toLocaleString("en-US"), open = LV_TOPEN[m];
+        tgt = `<button data-mt="${m}" class="num" style="border:0;background:transparent;color:var(--muted);font-size:.8rem;padding:4px 0">${ar ? "الهدف" : "Target"} <b style="color:var(--ink)">${nf(tot)}</b> AED ${open ? "▴" : "▾"}</button>`;
+        if (open) wk = `<div class="num" style="display:grid;grid-template-columns:1fr 1fr;gap:2px 14px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-size:.8rem">${rows.filter(Boolean).map(r => `<div class="row" style="gap:6px"><span class="muted grow">${r.f === r.t ? r.f : r.f + "–" + r.t}</span><b>${nf(r.v)}</b></div>`).join("")}</div>`; } }
+    h += `<div class="card" style="padding:10px"><div class="row"><b class="grow">${(ar ? LV_MON_AR : LV_MON)[m]}</b>${tgt}</div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin-top:6px">${cells}</div>${wk}</div>`; }
   return h; }
 const lvChips = (f, t, ar) => seasonsIn(f, t).map(s => `<span class="chip" style="background:${s.c}">${s.n[ar ? 1 : 0]}</span>`).join(" ");
 const lvStatus = (x, ar) => x.st === "ok" ? `<span class="chip ok">${ar ? "معتمدة" : "Approved"}</span>` : x.st === "no" ? `<span class="chip bad">${ar ? "مرفوضة" : "Declined"}</span>` : `<span class="chip">${ar ? "بانتظار الاعتماد" : "Waiting for approval"}</span>`;
@@ -2199,6 +2205,7 @@ VIEWS.leave = (me, mgr) => {
 HOOKS.leave = app => {
   const ar = LANG === "ar", lead = iAmLead(), who = lead && R.who ? R.who : ME, run = async (fn, msg) => { try { await hrTx(fn); if (msg) toast(msg); } catch (e) { console.error(e); toast(ar ? "تعذّر الحفظ. حاول مرة أخرى." : "Could not save. Try again."); } render(); };
   app.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { R.tab = b.dataset.tab; render(); });
+  app.querySelectorAll("[data-mt]").forEach(b => b.onclick = () => { const y0 = window.scrollY; LV_TOPEN[b.dataset.mt] = !LV_TOPEN[b.dataset.mt]; render(); window.scrollTo(0, y0); });
   const w = $("#lvWho", app); if (w) w.onchange = () => { R.who = w.value; render(); };
   const ty = $("#lvType", app); if (ty) ty.onchange = () => { R.type = ty.value; render(); };
   const f = $("#lvF", app), t = $("#lvT", app), nt = $("#lvNote", app); if (nt) nt.oninput = () => { R.note = nt.value; };
