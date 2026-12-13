@@ -20,16 +20,16 @@
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
     color-scheme:dark;
-    --bg:#000000; --surface:#141414; --surface2:#232323; --ink:#ffffff; --muted:#a3a39e; --line:#303030;
-    --accent:#ffffff; --accent-ink:#000000; --accent-soft:#232323;
-    --ok:#6bd494; --ok-soft:#12301f; --warn:#f0b35a; --warn-soft:#352810; --bad:#ff8a80; --bad-soft:#3d1c19;
+    --bg:#0d0e10; --surface:#17191c; --surface2:#24272c; --ink:#f4f5f6; --muted:#9299a3; --line:#2a2e34;
+    --accent:#f4f5f6; --accent-ink:#0d0e10; --accent-soft:#24272c;
+    --ok:#62d394; --ok-soft:#132a1f; --warn:#e9c46a; --warn-soft:#2a2717; --bad:#ff8f87; --bad-soft:#321b1a;
   }
 }
 :root[data-theme="dark"]{
   color-scheme:dark;
-  --bg:#000000; --surface:#141414; --surface2:#232323; --ink:#ffffff; --muted:#a3a39e; --line:#303030;
-  --accent:#ffffff; --accent-ink:#000000; --accent-soft:#232323;
-  --ok:#6bd494; --ok-soft:#12301f; --warn:#f0b35a; --warn-soft:#352810; --bad:#ff8a80; --bad-soft:#3d1c19;
+  --bg:#0d0e10; --surface:#17191c; --surface2:#24272c; --ink:#f4f5f6; --muted:#9299a3; --line:#2a2e34;
+  --accent:#f4f5f6; --accent-ink:#0d0e10; --accent-soft:#24272c;
+  --ok:#62d394; --ok-soft:#132a1f; --warn:#e9c46a; --warn-soft:#2a2717; --bad:#ff8f87; --bad-soft:#321b1a;
 }
 *{box-sizing:border-box}
 html,body{height:100%}
@@ -161,6 +161,19 @@ summary{font-weight:700;cursor:pointer}
 .br .bt{grid-column:1 / -1;position:relative;height:8px;background:var(--surface2);border-radius:4px}
 .br .bt i{display:block;height:100%;background:var(--ink);border-start-end-radius:4px;border-end-end-radius:4px;min-width:2px}
 .br .bt b{position:absolute;top:-4px;width:2px;height:16px;background:var(--muted);box-shadow:0 0 0 2px var(--surface)}
+/* ---- structure: five tabs, grouped lists, quiet colour. Colour is kept for done, late and things that need you. ---- */
+.task{border-inline-start-width:1px;padding:14px 16px}
+.task.done{border-inline-start:4px solid var(--ok)} .task.late{border-inline-start:4px solid var(--bad)} .task.due{border-inline-start:1px solid var(--line)}
+.hgrp{display:flex;flex-direction:column;gap:8px}
+.hlab{font-size:.78rem;font-weight:700;color:var(--muted);letter-spacing:.02em;padding-inline-start:4px}
+.hl{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.hrow{display:flex;align-items:center;gap:10px;width:100%;min-height:58px;padding:12px 16px;background:none;border:0;border-top:1px solid var(--line);text-align:start}
+.hrow:first-child{border-top:0} .hrow b{font-weight:600} .hrow svg{color:var(--muted);flex:none}
+.hst{font-size:.85rem;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap} .hst.ok{color:var(--ok)} .hst.warn{color:var(--warn)} .hst.bad{color:var(--bad)}
+.back{align-self:flex-start;border:0;background:none;padding:2px 0;margin-bottom:-6px;font-weight:700;font-size:.92rem;color:var(--muted);min-height:32px}
+.card,.kpi,.tile,.task,.list{border-radius:14px}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .top{background:#08090a;border-bottom-color:var(--line)} :root:not([data-theme="light"]) .hero,:root:not([data-theme="light"]) .brand{background:#1d2024;border:1px solid var(--line)} :root:not([data-theme="light"]) .card,:root:not([data-theme="light"]) .kpi,:root:not([data-theme="light"]) .tile,:root:not([data-theme="light"]) .task{box-shadow:none} }
+:root[data-theme="dark"] .top{background:#08090a;border-bottom-color:var(--line)} :root[data-theme="dark"] .hero,:root[data-theme="dark"] .brand{background:#1d2024;border:1px solid var(--line)}
 @media (max-width:400px){.kpis{grid-template-columns:1fr 1fr 1fr}.wiz .q{font-size:1.35rem}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -852,7 +865,7 @@ function tasksFor(date) {
 }
 const stClass = t => (t.done ? "done" : t.late ? "late" : "due");
 const shLabel = sh => (sh === "AM" ? (LANG === "ar" ? "صباحي" : "AM shift") : sh === "PM" ? (LANG === "ar" ? "مسائي" : "PM shift") : (LANG === "ar" ? "اليوم" : "Today"));
-const stChip = t => (t.done ? `<span class="chip ok">✓ ${T("done")}</span>` : t.late ? `<span class="chip bad">${LANG === "ar" ? "لم يُنجز" : "Missed"}</span>` : `<span class="chip warn">${shLabel(t.sh)}</span>`);
+const stChip = t => (t.done ? `<span class="chip ok">✓ ${T("done")}</span>` : t.late ? `<span class="chip bad">${LANG === "ar" ? "لم يُنجز" : "Missed"}</span>` : `<span class="chip">${shLabel(t.sh)}</span>`);
 
 /* ===================== the question-by-question screen ===================== */
 let W = null;
@@ -1058,16 +1071,17 @@ function render() {
   if (!VIEWS[R.view]) R.view = "home";
   const st = S.cfg.store || {};
   app.innerHTML = `<div class="top"><img class="logo" src="forms/logo-w.png" alt="On"><div class="who"><b>${esc(me.short || me.name)}</b><span>${esc(L(ROLES[me.role]))} · ${esc(st.name || "")}</span></div><button class="pill" id="tpLang">${T("lang")}</button></div>
-    <main>${banners()}${VIEWS[R.view](me, mgr)}</main>
-    <nav class="tabs"><div>${tabs.map(([v, k, ic]) => `<button data-go="${v}" class="${R.view === v || (v === "more" && !tabs.some(t => t[0] === R.view)) ? "on" : ""}">${ICON[ic]}<span>${T(k)}</span></button>`).join("")}</div></nav>`;
+    <main>${banners()}${backBar()}${VIEWS[R.view](me, mgr)}</main>
+    <nav class="tabs"><div>${NAV.map(([v, lab, ic]) => `<button data-go="${v}" class="${tabOf(R.view) === v ? "on" : ""}">${ICON[ic]}<span>${lab[LANG === "ar" ? 1 : 0]}</span></button>`).join("")}</div></nav>`;
   bind(app);
 }
 function bind(app) {
-  app.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go)); if (typeof jobHooks === "function") jobHooks(app);
+  app.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go, b.dataset.focus ? { focus: b.dataset.focus } : undefined)); if (typeof jobHooks === "function") jobHooks(app);
   app.querySelectorAll("[data-form]").forEach(b => b.onclick = () => startForm(b.dataset.form, { date: b.dataset.date || today(), group: b.dataset.group || null }));
   const lg = $("#tpLang", app); if (lg) lg.onclick = () => { setLang(LANG === "ar" ? "en" : "ar"); render(); };
   const bb = $("#bnBack", app); if (bb) bb.onclick = () => { ME = REAL; REAL = null; go("home"); };
   const hook = HOOKS[R.view]; if (hook) hook(app);
+  if (R.view === "salesup" && R.focus === "recv" && !R.focused) { R.focused = 1; const e = [...app.querySelectorAll("h3")].find(x => /Receive a delivery|استلام بضاعة/.test(x.textContent)); if (e) setTimeout(() => e.scrollIntoView({ block: "start" }), 60); }
 }
 const HOOKS = {};
 const taskBtn = (t, showWho) => `<button class="task ${stClass(t)}" data-form="${t.id}" data-date="${t.date}" ${t.group ? `data-group="${t.group}"` : ""}><span class="grow"><b>${esc(t.title)}</b><small>${showWho ? esc(shortName(t.who) || T("nobody")) + " · " : ""}${t.carried ? (LANG === "ar" ? "لم يُنجز في يومه" : "not done on its day") + " · " : ""}${t.done ? "" : t.late ? "" : (LANG === "ar" ? "يُنجز اليوم" : "to do today")}</small></span>${stChip(t)}</button>`;
@@ -1129,7 +1143,7 @@ VIEWS.home = (me, mgr) => {
   const d = today(), tasks = tasksFor(d), mine = tasks.filter(t => t.who === ME), free = tasks.filter(t => !t.who && !t.done);
   const events = formsOn().filter(id => cfgForm(id).freq === "event" && (mgr || !FORMS[id].mgr));
   if (mgr && !REAL) zone7Once();
-  let h = myDayCard(me) + msaleCard(me) + jobsCard(me) + brkCard(me, mgr) + rackCard(me, mgr) + leaveCard(me) + salesHero() + (S.cfg && S.cfg.catalogDate ? `<button class="task" data-go="stock"><span class="grow"><b>${LANG === "ar" ? "البحث في المخزون" : "Stock finder"}</b><small>${LANG === "ar" ? "هل المقاس متوفر؟ ابحث باسم الموديل" : "Do we have the size? Search by model name"}</small></span><span class="chip">${LANG === "ar" ? "بحث" : "Search"}</span></button>` : "") + cbCard();
+  let h = myDayCard(me) + homeAlerts(me) + brkCard(me, mgr) + rackCard(me, mgr) + cbCard();
   if (mgr) {
     const done = tasks.filter(t => t.done).length, late = tasks.filter(t => t.late).length;
     h += `<div class="sec"><h1>${T("today")}</h1><span>${DOW[parseD(d).getDay()]} ${fmtD(d)}</span></div>
@@ -1142,7 +1156,7 @@ VIEWS.home = (me, mgr) => {
     if (free.length) h += `<div class="sec"><h2>${T("openTasks")}</h2></div><div class="stack">${free.map(t => taskBtn(t)).join("")}</div>`;
     if (iAmLead()) h += teamToday(d, tasks);                 // seniors also see the whole team, like a manager
   }
-  h += `<div class="sec"><h2>${T("logSomething")}</h2></div><div class="tiles">${events.map(tile).join("")}</div>`;
+  if (events.length) h += `<button class="btn alt" data-go="forms">${T("logSomething")}</button>`;
   return h;
 };
 function teamToday(d, tasks) {
@@ -1371,7 +1385,7 @@ VIEWS.rota = (me, mgr) => {
   hrWatch(); attWatch(R.ws || weekStart(today()));
   const ws = R.ws || weekStart(today()), doc = rotaDoc(ws), people = staffList(), { day, per } = rotaCounts(doc, people), sh = (S.cfg && S.cfg.shifts) || {};
   const dn = LANG === "ar" ? DOW_AR : DOW, ar = LANG === "ar";
-  const cellStyle = v => v === "AM" ? "background:var(--accent-soft);color:var(--accent)" : v === "PM" ? "background:var(--warn-soft);color:var(--warn)" : v === "OFF" ? "background:var(--surface2);color:var(--muted)" : "background:var(--surface);color:var(--muted)";
+  const cellStyle = v => v === "AM" ? "background:var(--surface2);color:var(--ink)" : v === "PM" ? "background:var(--surface);color:var(--ink)" : v === "OFF" ? "background:var(--surface2);color:var(--muted)" : "background:var(--surface);color:var(--muted)";
   return `<div class="sec"><h1>${ar ? "جدول الدوام الأسبوعي" : "Weekly rota"}</h1></div>
     <div class="row"><button class="btn sm alt" id="rtPrev">←</button><b class="grow num" style="text-align:center">${fmtD(ws)} → ${fmtD(addDays(ws, 6))}</b><button class="btn sm alt" id="rtNext">→</button></div>
     ${mgr ? `<p class="muted small">${ar ? "اضغط الخانة للتبديل بين أوقات البداية، ثم إجازة، ثم فارغ." : "Tap a box to change it: the start times, then OFF, then empty."}</p><button class="btn sm ${R.rtHand ? "" : "alt"}" id="rtHand" style="align-self:flex-start">${R.rtHand ? (ar ? "وضع الكتابة يعمل: اضغط خانة واكتب الوقت" : "Typing is on: tap a box and type the time") : (ar ? "كتابة وقت آخر" : "Type another time")}</button>` : ""}
@@ -2837,7 +2851,7 @@ function jobLines(date) {
   return out;
 }
 const jobBtn = (l, showWho) => { const ar = LANG === "ar", j = l.job, left = Math.round((parseD(j.to) - parseD(today())) / 864e5);
-  return `<button class="task ${l.done ? "done" : l.late ? "late" : "due"}" data-jl="${esc(j.id)}|${esc(l.key)}"><span class="grow"><b>${esc(l.text)}</b><small>${showWho ? esc(shortName(l.who) || T("nobody")) + " · " : ""}${JOB_KINDS[j.kind][ar ? 1 : 0]}${j.title && j.title !== l.text ? " · " + esc(j.title) : ""} · ${ar ? "من" : "from"} ${esc(shortName(j.by))}${l.done ? "" : " · " + (l.late ? (ar ? "تجاوز الموعد" : "past the deadline") : left === 0 ? (ar ? "آخر يوم" : "last day") : (ar ? `باقي ${left} يوم` : `${left} ${left === 1 ? "day" : "days"} left`))}</small></span>${l.done ? `<span class="chip ok">✓ ${T("done")}</span>` : `<span class="chip ${l.late ? "bad" : "warn"}">${ar ? "اضغط عند الإنجاز" : "Tap when done"}</span>`}</button>`; };
+  return `<button class="task ${l.done ? "done" : l.late ? "late" : "due"}" data-jl="${esc(j.id)}|${esc(l.key)}"><span class="grow"><b>${esc(l.text)}</b><small>${showWho ? esc(shortName(l.who) || T("nobody")) + " · " : ""}${JOB_KINDS[j.kind][ar ? 1 : 0]}${j.title && j.title !== l.text ? " · " + esc(j.title) : ""} · ${ar ? "من" : "from"} ${esc(shortName(j.by))}${l.done ? "" : " · " + (l.late ? (ar ? "تجاوز الموعد" : "past the deadline") : left === 0 ? (ar ? "آخر يوم" : "last day") : (ar ? `باقي ${left} يوم` : `${left} ${left === 1 ? "day" : "days"} left`))}</small></span>${l.done ? `<span class="chip ok">✓ ${T("done")}</span>` : `<span class="chip ${l.late ? "bad" : ""}">${ar ? "اضغط عند الإنجاز" : "Tap when done"}</span>`}</button>`; };
 function jobHooks(app) { app.querySelectorAll("[data-jl]").forEach(b => b.onclick = async () => { const [id, key] = b.dataset.jl.split("|"), j = S.jobs[id]; if (!j) return; const cur = (j.done || {})[key], sid = key.includes("_") ? key.split("_")[1] : "", ar = LANG === "ar";
     const mine = jobLines(today()).some(l => l.job.id === id && l.key === key && l.who === ME); if (!mine && !iAmLead() && j.by !== ME) { toast(ar ? "هذه المهمة لزميل آخر" : "This task belongs to a team mate"); return; }
     if (cur && cur.d !== today()) return; const y = window.scrollY;
@@ -3330,6 +3344,68 @@ HOOKS.close = app => {
     const q2 = closeQs(d), chk = n => q2.findIndex(x => x.t === "poscheck" && x.n === n);
     R.q = z.allOk ? chk(done) : q2.findIndex(x => x.s === "p" + (list.length >= 2 ? 1 : done)) + 1; window.scrollTo(0, 0); render(); });
 };
+
+/* ===================== the map of the app: five tabs, each one a short grouped list ===================== */
+const NAV = [["home", ["Today", "اليوم"], "home"], ["team", ["Team", "الفريق"], "team"], ["hsales", ["Sales", "المبيعات"], "sales"], ["hstock", ["Stock", "المخزون"], "stock"], ["more", ["More", "المزيد"], "more"]];
+const HUB_OF = { rota: "team", plan: "team", breaks: "team", jobs: "team", leave: "team", sales: "hsales", close: "hsales", msale: "hsales", callbacks: "hsales", salesup: "hsales", budget: "hsales", dsr: "hsales", safe: "hsales", stock: "hstock", racks: "hstock", requests: "hstock", forms: "more", records: "more", printing: "more", binder: "more", review: "more", audit: "more", config: "more", zones: "more" };
+const tabOf = v => (v === "salesup" && R.focus === "recv" ? "hstock" : HUB_OF[v] || v);
+const backBar = () => { const hub = tabOf(R.view); if (hub === R.view) return ""; const t = NAV.find(n => n[0] === hub); return t ? `<button class="back" data-go="${hub}"><span class="flip" style="display:inline-block">‹</span> ${t[1][LANG === "ar" ? 1 : 0]}</button>` : ""; };
+ICON.team = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.700 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M16.500 14.200c2.600.300 4.500 2.500 4.500 5.300"/></svg>';
+ICON.sales = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>';
+ICON.stock = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>';
+const hubRow = (v, label, st, tone, focus) => `<button class="hrow" data-go="${v}" ${focus ? `data-focus="${focus}"` : ""}><b class="grow">${label}</b>${st ? `<span class="hst ${tone || ""}">${st}</span>` : ""}${ICON.chev}</button>`;
+const hubGroup = (title, rows) => { rows = rows.filter(Boolean); return rows.length ? `<section class="hgrp"><div class="hlab">${title}</div><div class="hl">${rows.join("")}</div></section>` : ""; };
+const safely = fn => { try { return fn(); } catch (e) { return ""; } };
+VIEWS.team = (me, mgr) => {
+  const ar = LANG === "ar", d = today(), lead = iAmLead(), p = planOf(d), canPlan = lead || p.taskBy === ME || p.zoneBy === ME || isZoner(ME);
+  const sh = shiftOf(d, ME), shift = sh === "OFF" ? (ar ? "إجازة اليوم" : "Off today") : sh ? esc(shiftTime(d, sh, ME)) : "";
+  const brk = safely(() => { brkWatch(d); const x = (brkOf(d).picks || {})[ME]; return x ? brkSpan(x.t, lenOf(x)) : ""; });
+  const lv = safely(() => { hrWatch(); const w = lead ? lvList().filter(x => x.st !== "ok" && x.st !== "no").length : 0; return w ? [ar ? `${w} بانتظار الاعتماد` : `${w} to approve`, "warn"] : [ar ? `${lvLeft(ME, "annual") + lvLeft(ME, "carry")} يوم متبقٍ` : `${lvLeft(ME, "annual") + lvLeft(ME, "carry")} days left`, ""]; }) || ["", ""];
+  const tk = safely(() => { const t = tasksFor(d).concat(jobLines(d)); return t.length ? `${t.filter(x => x.done).length}/${t.length}` : ""; });
+  const jb = safely(() => { jobWatch(); const o = jobList().filter(j => !jobTotals(j).over), late = o.filter(j => d > j.to).length; return late ? [ar ? `${late} متأخر` : `${late} late`, "bad"] : o.length ? [ar ? `${o.length} مفتوح` : `${o.length} open`, ""] : ["", ""]; }) || ["", ""];
+  return `<h1>${ar ? "الفريق" : "Team"}</h1>
+    ${hubGroup(ar ? "الدوام" : "Schedule", [hubRow("rota", ar ? "جدول الدوام" : "Rota", shift), hubRow("breaks", ar ? "الاستراحات" : "Breaks", brk), hubRow("leave", ar ? "الإجازات" : "Leave", lv[0], lv[1])])}
+    ${hubGroup(ar ? "العمل اليومي" : "Daily work", [canPlan ? hubRow("plan", ar ? "توزيع المهام والمناطق" : "Assign tasks and zones", lead ? tk : "") : "", hubRow("jobs", ar ? "مهام الفريق" : "Team tasks", jb[0], jb[1])])}`;
+};
+VIEWS.hsales = (me, mgr) => {
+  const ar = LANG === "ar", lead = iAmLead(), yd = addDays(today(), -1);
+  const ms = safely(() => { msWatch(); const w = msList().filter(x => !x.posAt && (lead || x.by === ME)).length; return w ? [ar ? `${w} بانتظار الإدخال` : `${w} to enter`, "warn"] : ["", ""]; }) || ["", ""];
+  const cb = safely(() => { const n = callbacks().filter(r => cbState(r) === "wait").length; return n ? `${n}` : ""; });
+  const sf = safely(() => (salesDay(yd) ? ["✓ " + fmtD(yd), "ok"] : [ar ? "ملف الأمس ناقص" : "yesterday missing", "warn"])) || ["", ""];
+  const bg = safely(() => (monthBudget(ymOf(today())) ? ["✓", "ok"] : [ar ? "غير محمّل" : "not loaded", "warn"])) || ["", ""];
+  const hero = safely(salesHero);
+  return `<h1>${ar ? "المبيعات" : "Sales"}</h1>${hero}
+    ${hubGroup(ar ? "البيع" : "Selling", [hero ? "" : hubRow("sales", ar ? "لوحة المبيعات" : "Dashboard"), hubRow("msale", ar ? "بيع يدوي (النظام متوقف)" : "Manual sale (POS down)", ms[0], ms[1]), mgr ? hubRow("callbacks", ar ? "عملاء ينتظرون طلبهم" : "Customer call-backs", cb) : ""])}
+    ${hubGroup(ar ? "نهاية اليوم" : "End of day", [mgr || lead ? hubRow("close", ar ? "إغلاق اليوم" : "Close the day") : "", mgr ? hubRow("safe", ar ? "الخزنة" : "Safe") : ""])}
+    ${hubGroup(ar ? "الأرقام" : "Numbers", [mgr ? hubRow("salesup", ar ? "ملف المبيعات اليومي" : "Daily sales file", sf[0], sf[1]) : "", mgr ? hubRow("budget", ar ? "الأهداف" : "Targets", bg[0], bg[1]) : ""])}`;
+};
+VIEWS.hstock = (me, mgr) => {
+  const ar = LANG === "ar", lead = iAmLead(), has = !!(S.cfg && S.cfg.catalogDate);
+  const rk = safely(() => { const dt = today(); rackReady(dt); const x = S.rack[dt] && S.rack[dt].a[ME]; return x ? [(x.done ? "✓ " : "") + RACKS[x.r].id, x.done ? "ok" : ""] : ["", ""]; }) || ["", ""];
+  return `<h1>${ar ? "المخزون" : "Stock"}</h1>
+    ${has || mgr ? `<button class="btn" data-go="stock" style="min-height:60px;font-size:1.05rem">${ar ? "ابحث عن صنف أو امسحه" : "Find or scan an item"}</button>` : ""}
+    ${hubGroup(ar ? "المخزن" : "Stockroom", [hubRow("racks", ar ? "الرفوف" : "Racks", rk[0], rk[1]), mgr || lead ? hubRow("salesup", ar ? "استلام بضاعة" : "Receive a delivery", "", "", "recv") : "", mgr ? hubRow("requests", ar ? "طلبات لم تتوفر" : "Items customers asked for") : ""])}`;
+};
+VIEWS.more = (me, mgr) => {
+  const ar = LANG === "ar";
+  return `<h1>${T("more")}</h1>
+    ${hubGroup(ar ? "النماذج والسجلات" : "Paperwork", [hubRow("forms", ar ? "النماذج" : "Forms"), hubRow("records", ar ? "السجلات" : "Records"), mgr ? hubRow("printing", ar ? "الطباعة" : "Print") : "", mgr ? hubRow("binder", T("binder")) : ""])}
+    ${mgr ? hubGroup(ar ? "المراجعة" : "Reviews", [hubRow("review", T("review")), hubRow("audit", T("audit"))]) : ""}
+    ${mgr ? hubGroup(ar ? "الإعدادات" : "Settings", [hubRow("config", ar ? "المتجر والفريق" : "Store and team"), hubRow("zones", ar ? "أسماء المناطق" : "Zone names")]) : ""}
+    <section class="hgrp"><div class="hlab">${ar ? "حسابي" : "My account"}</div><div class="stack">
+      ${mgr && !REAL ? `<div class="field"><label for="mrAs">${T("viewAs")}</label><select class="in" id="mrAs"><option value="">—</option>${staffList().filter(s => s.id !== ME).map(s => `<option value="${esc(s.id)}">${esc(s.short || s.name)} · ${esc(L(ROLES[s.role]))}</option>`).join("")}</select></div>` : ""}
+      <div class="row"><button class="btn alt sm grow" id="mrPin">${ar ? "تغيير الرقم السري" : "Change my PIN"}</button><button class="btn alt sm grow" id="mrOut">${T("signOut")}</button></div></div></section>`;
+};
+VIEWS.forms = (me, mgr) => {
+  const ar = LANG === "ar", own = ["dsr", "salesup", "safe"], ids = formsOn().filter(id => (mgr || !FORMS[id].mgr) && !own.includes(id)), by = f => ids.filter(id => (cfgForm(id).freq || "daily") === f);
+  const grp = (t, list) => (list.length ? `<section class="hgrp"><div class="hlab">${t}</div><div class="tiles">${list.map(tile).join("")}</div></section>` : "");
+  return `<h1>${ar ? "النماذج" : "Forms"}</h1>${grp(ar ? "عند حدوثه" : "When it happens", by("event"))}${grp(ar ? "كل يوم" : "Every day", by("daily"))}${grp(ar ? "كل أسبوع" : "Every week", by("weekly"))}${grp(ar ? "أقل من ذلك" : "Less often", ids.filter(id => !["event", "daily", "weekly"].includes(cfgForm(id).freq || "daily")))}`;
+};
+/* what needs attention today: shown on the home page only when there is something to do */
+function homeAlerts(me) { const lead = iAmLead(); let h = "";
+  h += safely(() => { msWatch(); return msList().some(x => !x.posAt && (lead || x.by === ME)) ? msaleCard(me) : ""; });
+  h += safely(() => { hrWatch(); return lead && (lvList().some(x => x.st !== "ok" && x.st !== "no") || compSuggest().length) ? leaveCard(me) : ""; });
+  return h; }
 
 /* ===================== settings ===================== */
 const FREQS = [["daily", "Every day", "كل يوم"], ["weekly", "Every week", "كل أسبوع"], ["monthly", "Every month", "كل شهر"], ["quarterly", "Every quarter", "كل ربع سنة"], ["event", "Only when it happens", "عند الحدوث فقط"]];
