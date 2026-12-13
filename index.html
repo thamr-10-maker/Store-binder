@@ -1196,7 +1196,7 @@ function recDetail(id) {
 /* ---- plan: who does what, on any day ---- */
 VIEWS.plan = (me, mgr) => {
   const d = R.date || today(), p = planOf(d), tasks = tasksFor(d), days = Array.from({ length: 15 }, (_, i) => addDays(today(), i - 1)), ar = LANG === "ar";
-  const people = staffList(), on = people.filter(s => !isOff(d, s.id)), lead = iAmLead(), canT = lead || p.taskBy === ME, canZ = lead || p.zoneBy === ME, zl = zoneList();
+  const people = staffList(), on = people.filter(s => !isOff(d, s.id)), lead = iAmLead(), canT = lead || p.taskBy === ME, perm = isZoner(ME), canZ = lead || p.zoneBy === ME || perm, zl = zoneList();
   const sel = t => `<select class="in" data-who="${esc(t.key)}" aria-label="${T("assignTo")}"><option value="">${T("nobody")}</option>${on.map(s => `<option value="${esc(s.id)}" ${t.who === s.id ? "selected" : ""}>${esc(s.short || s.name)}</option>`).join("")}</select>`;
   const checks = formsOn().filter(id => splitable(FORMS[id]) && cfgForm(id).freq !== "event");
   const skipped = formsOn().filter(id => p.skip && p.skip[id]);
@@ -1204,10 +1204,11 @@ VIEWS.plan = (me, mgr) => {
   let h = `<div class="sec"><h1>${T("plan")}</h1><span>${(ar ? DOW_AR : DOW)[parseD(d).getDay()]} ${fmtD(d)}</span></div>
     <div class="days">${days.map(x => `<button data-day="${x}" class="${x === d ? "on" : ""}"><span>${x === today() ? T("today") : (ar ? DOW_AR : DOW)[parseD(x).getDay()]}</span><b class="num">${+x.slice(8)}</b><span>${MON[+x.slice(5, 7) - 1].slice(0, 3)}</span></button>`).join("")}</div>
     <div class="row"><input class="in" type="date" id="plDate" value="${d}" style="width:auto" aria-label="${T("date")}">${canT ? `<button class="btn sm alt" id="plCopy">${ar ? "نسخ مهام اليوم السابق" : "Copy tasks from the day before"}</button>` : ""}</div>`;
-  if (mgr) h += `<div class="card stack"><h3>${ar ? "من يوزّع هذا اليوم؟" : "Who does the assigning on this day?"}</h3><div class="row"><div class="field grow"><label for="plTaskBy">${ar ? "المهام (كل شيء عدا المناطق)" : "Tasks (everything except zones)"}</label>${dele("plTaskBy", p.taskBy)}</div><div class="field grow"><label for="plZoneBy">${ar ? "المناطق" : "Zones"}</label>${dele("plZoneBy", p.zoneBy)}</div></div></div>`;
+  if (mgr) h += `<div class="card stack"><h3>${ar ? "من يوزّع هذا اليوم؟" : "Who does the assigning on this day?"}</h3><div class="row"><div class="field grow"><label for="plTaskBy">${ar ? "المهام (كل شيء عدا المناطق)" : "Tasks (everything except zones)"}</label>${dele("plTaskBy", p.taskBy)}</div><div class="field grow"><label for="plZoneBy">${ar ? "المناطق" : "Zones"}</label>${dele("plZoneBy", p.zoneBy)}</div></div>
+      <div><div class="small muted" style="margin-bottom:6px">${ar ? "يوزّعون المناطق كل يوم دون تكليف (مع المديرين والمشرفين):" : "Always allowed to assign the zones, with no daily hand-over (as well as the managers and seniors):"}</div><div class="row" style="gap:6px;flex-wrap:wrap">${people.filter(x => !isLeadRole(x.role)).map(x => `<button class="chip ${isZoner(x.id) ? "acc" : ""}" data-zperm="${esc(x.id)}" style="border:0;padding:8px 12px">${esc(x.short || x.name)}</button>`).join("")}</div></div></div>`;
   else if (lead) h += "";
   else if (!canT && !canZ) h += `<div class="card muted">${ar ? "لست مكلفاً بالتوزيع في هذا اليوم." : "You are not assigning anything on this day."}</div>`;
-  else h += `<div class="banner" style="background:var(--accent-soft);color:var(--accent);border-color:var(--accent)">${ar ? "كلّفك المدير بتوزيع: " : "The manager asked you to assign: "}<b>${[canT ? (ar ? "المهام" : "tasks") : "", canZ ? (ar ? "المناطق" : "zones") : ""].filter(Boolean).join(ar ? " و" : " and ")}</b></div>`;
+  else h += `<div class="banner" style="background:var(--accent-soft);color:var(--accent);border-color:var(--accent)">${perm && !canT ? (ar ? "أنت توزّع كل يوم: " : "You assign every day: ") : (ar ? "كلّفك المدير بتوزيع: " : "The manager asked you to assign: ")}<b>${[canT ? (ar ? "المهام" : "tasks") : "", canZ ? (ar ? "المناطق" : "zones") : ""].filter(Boolean).join(ar ? " و" : " and ")}</b></div>`;
   if (canT) h += `<div class="sec"><h2>${T("onDuty")}</h2><span class="num">${on.length}/${people.length}</span></div>
     <div class="row">${people.map(s => `<button class="chip ${isOff(d, s.id) ? "" : "acc"}" data-duty="${esc(s.id)}" style="border:0;padding:8px 12px;font-size:.88rem">${isOff(d, s.id) ? "○" : "●"} ${esc(s.short || s.name)}</button>`).join("")}</div>
     <div class="sec"><h2>${ar ? "المهام" : "Tasks"}</h2><span class="num">${tasks.length}</span></div>
@@ -1230,6 +1231,7 @@ HOOKS.plan = app => {
   $("#plDate", app).onchange = e => { if (e.target.value) { R.date = e.target.value; render(); } };
   const cp = $("#plCopy", app); if (cp) cp.onclick = () => { const prev = planOf(addDays(d, -1)); edit(p => { p.tasks = clone(prev.tasks || {}); p.split = clone(prev.split || {}); p.off = clone(prev.off || {}); }); toast(T("saved")); };
   const tb = $("#plTaskBy", app); if (tb) tb.onchange = () => edit(p => { p.taskBy = tb.value; });
+  app.querySelectorAll("[data-zperm]").forEach(b => b.onclick = () => { const cur = (S.cfg && S.cfg.zoners) || [], id = b.dataset.zperm; Data.saveCfg({ zoners: cur.includes(id) ? cur.filter(x => x !== id) : cur.concat(id) }); toast(T("saved")); });
   const zb = $("#plZoneBy", app); if (zb) zb.onchange = () => edit(p => { p.zoneBy = zb.value; });
   app.querySelectorAll("[data-duty]").forEach(b => b.onclick = () => edit(p => { p.off = p.off || {}; p.off[b.dataset.duty] = !isOff(d, b.dataset.duty); }));
   app.querySelectorAll("[data-who]").forEach(s => s.onchange = () => edit(p => { p.tasks = p.tasks || {}; p.tasks[s.dataset.who] = Object.assign({}, p.tasks[s.dataset.who], { who: s.value }); }));
@@ -1645,6 +1647,7 @@ function reqPages(g) {
 }
 
 /* ===================== floor zones: set-up here, daily assigning on the Plan page ===================== */
+const isZoner = id => ((S.cfg && S.cfg.zoners) || []).includes(id);
 const ZONE_DEF = () => { const z = {}; for (let i = 1; i <= 6; i++) z["z" + i] = { name: "Zone " + i, ord: i, active: true }; return z; };
 /* zones saved before version 3 are ignored, so every store starts from Zone 1 to Zone 6 */
 const zoneCfg = () => { const z = S.cfg && S.cfg.zones; return S.cfg && S.cfg.zonesV === 3 && z && Object.keys(z).length ? z : ZONE_DEF(); };
@@ -1678,8 +1681,8 @@ function myDayCard(me) {
   if (sh) bits.push(`<div class="kpi"><b>${sh === "OFF" ? "OFF" : esc(T12(startOf(d, ME)) || sh)}</b><span class="num">${sh === "OFF" ? (ar ? "إجازة" : "day off") : esc(shiftTime(d, sh, ME))}</span></div>`);
   let h = bits.length ? `<div class="kpis" style="grid-template-columns:repeat(${bits.length},1fr)">${bits.join("")}</div>` : "";
   if (zs.length) h += `<div class="card row"><span class="chip acc">${ar ? "منطقتك" : "Your zone"}</span><b class="grow">${zs.map(x => `${esc(x.z.name)} <span class="muted small">(${x.s})</span>`).join(" · ")}</b></div>`;
-  const pl = planOf(d), jobs = [pl.taskBy === ME ? (ar ? "المهام" : "tasks") : "", pl.zoneBy === ME ? (ar ? "المناطق" : "zones") : ""].filter(Boolean);
-  if (!iAmMgr() && jobs.length) h += `<button class="task due" data-go="plan"><span class="grow"><b>${ar ? "وزّع اليوم: " : "Assign today's "}${jobs.join(ar ? " و" : " and ")}</b><small>${ar ? "كلّفك المدير بذلك" : "The manager asked you to do this"}</small></span>${ICON.chev}</button>`;
+  const pl = planOf(d), jobs = [pl.taskBy === ME ? (ar ? "المهام" : "tasks") : "", pl.zoneBy === ME || isZoner(ME) ? (ar ? "المناطق" : "zones") : ""].filter(Boolean), every = isZoner(ME) && pl.zoneBy !== ME && pl.taskBy !== ME;
+  if (!iAmMgr() && jobs.length) h += `<button class="task due" data-go="plan"><span class="grow"><b>${ar ? "وزّع اليوم: " : "Assign today's "}${jobs.join(ar ? " و" : " and ")}</b><small>${every ? (ar ? "هذه مهمتك كل يوم" : "This is yours every day") : (ar ? "كلّفك المدير بذلك" : "The manager asked you to do this")}</small></span>${ICON.chev}</button>`;
   return h;
 }
 
