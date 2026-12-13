@@ -2210,6 +2210,7 @@ VIEWS.leave = (me, mgr) => {
       <h2>${ar ? `تقويم ${LV_YEAR}` : `${LV_YEAR} calendar`}</h2><p class="small muted">${ar ? "الأسود: إجازتي. الرقم الأحمر: عدد من في إجازة ذلك اليوم." : "Black: my leave. The small red number: how many people are off that day."}</p><div class="stack">${lvCalendar(who, ar)}</div>`; }
   if (tab === "team") { const list = lvList(), wait = list.filter(x => x.st !== "ok" && x.st !== "no");
     h += `${lead && wait.length ? `<h2>${ar ? "بانتظار الاعتماد" : "Waiting for approval"} <span class="chip num">${wait.length}</span></h2><div class="stack">${wait.map(x => item(x)).join("")}</div>` : ""}
+      ${lead && list.length ? `<button class="btn alt" id="lvXls">${ar ? "تنزيل الخطة (Excel)" : "Download the plan (Excel)"}</button>` : ""}
       <h2>${ar ? "كل الإجازات" : "All leaves"}</h2><div class="stack">${list.filter(x => !(lead && wait.includes(x))).map(x => item(x)).join("") || `<div class="card muted">${ar ? "لا شيء بعد." : "Nothing planned yet."}</div>`}</div>
       <h2>${ar ? "أرصدة الفريق" : "Team balances"}</h2><div class="scroll card" style="padding:8px"><table class="t num" style="font-size:.85rem"><tr><th style="text-align:start">${ar ? "الموظف" : "Team member"}</th>${Object.keys(LV_TYPES).map(k => `<th>${L2(k)}</th>`).join("")}</tr>${staffList().map(s => `<tr><td style="text-align:start"><b>${esc(s.short || s.name)}</b></td>${Object.keys(LV_TYPES).map(k => `<td>${lvLeft(s.id, k)} <span class="muted">/ ${lvAllow(s.id, k)}</span></td>`).join("")}</tr>`).join("")}</table></div><p class="small muted">${ar ? "المتبقي / الرصيد." : "Left / balance."}</p>`; }
   if (tab === "comp" && lead) { const sug = compSuggest(), comps = Object.entries(S.hr.comp).map(([id, c]) => ({ id, ...c })).sort((a, b) => (b.at || 0) - (a.at || 0));
@@ -2221,6 +2222,10 @@ VIEWS.leave = (me, mgr) => {
   return h;
 };
 HOOKS.leave = app => {
+  const lx = $("#lvXls", app); if (lx) lx.onclick = async () => { try { const X = await loadXlsx(), ST = { ok: "Approved", no: "Declined" }, rows = [["Team member", "Employee no.", "Role", "Type", "From", "To", "Days", "Status", "Busy season", "Note"]];
+      lvList().forEach(x => { const m = staff(x.who); rows.push([m ? m.name : x.who, x.who, m && ROLES[m.role] ? ROLES[m.role].en : "", LV_TYPES[x.type] ? LV_TYPES[x.type][0] : x.type, x.from, x.to, x.days, ST[x.st] || "Waiting", seasonsIn(x.from, x.to).map(z => z.n[0]).join(", "), x.note || ""]); });
+      const bal = [["Team member", "Employee no."].concat(...Object.keys(LV_TYPES).map(k => [LV_TYPES[k][0] + " left", LV_TYPES[k][0] + " balance"]))]; staffList().forEach(m => bal.push([m.name, m.id].concat(...Object.keys(LV_TYPES).map(k => [lvLeft(m.id, k), lvAllow(m.id, k)]))));
+      const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(rows), "Leave plan"); X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(bal), "Balances"); X.writeFile(wb, `Leave plan ${LV_YEAR} - ${today()}.xlsx`); } catch (e) { console.error(e); toast(LANG === "ar" ? "تعذّر إنشاء الملف" : "Could not make the file"); } };
   const ar = LANG === "ar", lead = iAmLead(), who = lead && R.who ? R.who : ME, run = async (fn, msg) => { try { await hrTx(fn); if (msg) toast(msg); } catch (e) { console.error(e); toast(ar ? "تعذّر الحفظ. حاول مرة أخرى." : "Could not save. Try again."); } render(); };
   app.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { R.tab = b.dataset.tab; render(); });
   app.querySelectorAll("[data-mt]").forEach(b => b.onclick = () => { const y0 = window.scrollY; LV_TOPEN[b.dataset.mt] = !LV_TOPEN[b.dataset.mt]; render(); window.scrollTo(0, y0); });
