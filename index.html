@@ -1071,12 +1071,12 @@ function render() {
   if (!VIEWS[R.view]) R.view = "home";
   const st = S.cfg.store || {};
   app.innerHTML = `<div class="top"><img class="logo" src="forms/logo-w.png" alt="On"><div class="who"><b>${esc(me.short || me.name)}</b><span>${esc(L(ROLES[me.role]))} · ${esc(st.name || "")}</span></div><button class="pill" id="tpLang">${T("lang")}</button></div>
-    <main>${banners()}${backBar()}${VIEWS[R.view](me, mgr)}</main>
+    <main>${banners()}${verBar()}${backBar()}${VIEWS[R.view](me, mgr)}</main>
     <nav class="tabs"><div>${NAV.map(([v, lab, ic]) => `<button data-go="${v}" class="${tabOf(R.view) === v ? "on" : ""}">${ICON[ic]}<span>${lab[LANG === "ar" ? 1 : 0]}</span></button>`).join("")}</div></nav>`;
   bind(app);
 }
 function bind(app) {
-  app.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go, b.dataset.focus ? { focus: b.dataset.focus } : undefined)); if (typeof jobHooks === "function") jobHooks(app);
+  app.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go, b.dataset.focus ? { focus: b.dataset.focus } : undefined)); if (typeof jobHooks === "function") jobHooks(app); app.querySelectorAll("#verGo").forEach(b => b.onclick = verReload);
   app.querySelectorAll("[data-form]").forEach(b => b.onclick = () => startForm(b.dataset.form, { date: b.dataset.date || today(), group: b.dataset.group || null }));
   const lg = $("#tpLang", app); if (lg) lg.onclick = () => { setLang(LANG === "ar" ? "en" : "ar"); render(); };
   const bb = $("#bnBack", app); if (bb) bb.onclick = () => { ME = REAL; REAL = null; go("home"); };
@@ -3416,7 +3416,8 @@ VIEWS.more = (me, mgr) => {
     ${mgr ? hubGroup(ar ? "الإعدادات" : "Settings", [hubRow("config", ar ? "المتجر والفريق" : "Store and team"), hubRow("zones", ar ? "أسماء المناطق" : "Zone names")]) : ""}
     <section class="hgrp"><div class="hlab">${ar ? "حسابي" : "My account"}</div><div class="stack">
       ${mgr && !REAL ? `<div class="field"><label for="mrAs">${T("viewAs")}</label><select class="in" id="mrAs"><option value="">—</option>${staffList().filter(s => s.id !== ME).map(s => `<option value="${esc(s.id)}">${esc(s.short || s.name)} · ${esc(L(ROLES[s.role]))}</option>`).join("")}</select></div>` : ""}
-      <div class="row"><button class="btn alt sm grow" id="mrPin">${ar ? "تغيير الرقم السري" : "Change my PIN"}</button><button class="btn alt sm grow" id="mrOut">${T("signOut")}</button></div></div></section>`;
+      <div class="row"><button class="btn alt sm grow" id="mrPin">${ar ? "تغيير الرقم السري" : "Change my PIN"}</button><button class="btn alt sm grow" id="mrOut">${T("signOut")}</button></div></div></section>
+    <button class="back" id="verGo" style="align-self:center">${ar ? "الإصدار" : "Version"} ${BUILD} · ${ar ? "تحديث" : "update"}</button>`;
 };
 VIEWS.forms = (me, mgr) => {
   const ar = LANG === "ar", own = ["dsr", "salesup", "safe"], ids = formsOn().filter(id => (mgr || !FORMS[id].mgr) && !own.includes(id)), by = f => ids.filter(id => (cfgForm(id).freq || "daily") === f);
@@ -3428,6 +3429,13 @@ function homeAlerts(me) { const lead = iAmLead(); let h = "";
   h += safely(() => { msWatch(); return msList().some(x => !x.posAt && (lead || x.by === ME)) ? msaleCard(me) : ""; });
   h += safely(() => { hrWatch(); return lead && (lvList().some(x => x.st !== "ok" && x.st !== "no") || compSuggest().length) ? leaveCard(me) : ""; });
   return h; }
+
+/* ===================== new version check: the page tells you when an update is ready ===================== */
+const BUILD = "14 Dec 02:54"; let NEWVER = false;
+async function verCheck() { if (NEWVER || !/^https?:/.test(location.protocol)) return; try { const r = await fetch("version.txt?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return; const v = (await r.text()).trim(); if (v && v !== BUILD) { NEWVER = true; if (ME) render(); } } catch (e) {} }
+const verReload = () => location.replace(location.pathname + "?v=" + Date.now() + location.hash);
+const verBar = () => (NEWVER ? `<button class="banner" id="verGo" style="width:100%;text-align:start;font-weight:700;background:var(--ok-soft);color:var(--ok);border-color:var(--ok)">${LANG === "ar" ? "يوجد تحديث جديد. اضغط هنا للتحديث." : "A new version is ready. Tap here to update."}</button>` : "");
+setTimeout(verCheck, 2500); setInterval(verCheck, 10 * 60 * 1000); document.addEventListener("visibilitychange", () => { if (!document.hidden) verCheck(); });
 
 /* ===================== settings ===================== */
 const FREQS = [["daily", "Every day", "كل يوم"], ["weekly", "Every week", "كل أسبوع"], ["monthly", "Every month", "كل شهر"], ["quarterly", "Every quarter", "كل ربع سنة"], ["event", "Only when it happens", "عند الحدوث فقط"]];
