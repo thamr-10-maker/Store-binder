@@ -2613,7 +2613,10 @@ function salesItemsBefore(date, back = 10, want = 20) { let first = null; const 
   return out.length ? { date: first, items: st ? out.map(it => (it.c + "|" + (it.z || "")) in st.by ? { ...it, sys: st.by[it.c + "|" + (it.z || "")] } : it) : out } : null; }
 /* reads the till export (every sheet). Customer columns are never read or kept. */
 async function readBook(file) { const X = await loadXlsx(), csv = /\.(csv|txt)$/i.test(file.name || "");      // a CSV is read as plain text, so 03/12/2026 stays 3 December and Arabic names stay readable
-  const wb = csv ? X.read(await file.text(), { type: "string", raw: true }) : X.read(await file.arrayBuffer(), { type: "array" }); return wb.SheetNames.map(n => X.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" })); }
+  const wb = csv ? X.read(await file.text(), { type: "string", raw: true }) : X.read(await file.arrayBuffer(), { type: "array" });
+  /* some POS exports write a date as a bare formula such as =46363 with no stored value: read the number from the formula */
+  if (!csv) wb.SheetNames.forEach(n => { const sh = wb.Sheets[n]; Object.keys(sh).forEach(k => { const c = sh[k]; if (k[0] !== "!" && c && (c.v == null || (typeof c.v === "number" && isNaN(c.v))) && typeof c.f === "string" && /^\d+(\.\d+)?$/.test(c.f.trim())) { c.v = +c.f; c.t = "n"; } }); });
+  return wb.SheetNames.map(n => X.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" })); }
 const SIZE_END = /\s+(\d{1,2}(\.5)?|XXS|XS|S|M|L|XL|XXL|One Size)$/i;
 /* the export without a Size column carries the size at the end of the description */
 function splitDesc(code, desc, known) {
@@ -2642,7 +2645,7 @@ function parseSalesFile(sheets, opt = {}) {
   let other = 0;
   rows.slice(hi + 1).forEach(r => { if (cSt >= 0 && myStore && String(r[cSt]).trim() && !String(r[cSt]).replace(/\D/g, "").includes(myStore)) { other++; return; }      // a file with several stores: only this store's lines are read
     let date = anyToYmd(r[cD]); if (!date) { if (!opt.date || !r.some(c => String(c).trim() !== "") || (cQ >= 0 && num(r[cQ]) === null) || (cC >= 0 && !String(r[cC]).trim())) return; date = opt.date; undated++; } if (cT >= 0 && String(r[cT]).trim().toLowerCase() !== "receipt") return;
-    const code = hasItems ? String(r[cC]).trim() : "", desc = cX >= 0 ? String(r[cX]).trim() : ""; if (hasItems && (!code || code === "FD" || /cash float/i.test(desc))) return;      // till float lines are not sales
+    const code = hasItems ? String(r[cC]).trim() : "", desc = cX >= 0 ? String(r[cX]).trim() : ""; if (hasItems && (!code || /^[A-Za-z]+$/.test(code) || /cash float|cash discrepancy/i.test(desc))) return;      // till float lines are not sales
     const qv = num(r[cQ]) || 0, av = num(r[cA]) || 0, d = days[date] = days[date] || { sales: 0, inv: 0, units: 0, refunds: 0, people: {}, docs: {} };
     d.sales += av; d.units += qv; if (av < 0) d.refunds += -av;
     const doc = cN >= 0 ? String(r[cN]) : "row" + Math.random(); if (!d.docs[doc]) { d.docs[doc] = 1; d.inv += 1; }
@@ -3087,7 +3090,7 @@ VIEWS.sales = (me, mgr) => {
   let h = `<div class="sec"><h1>${ar ? "لوحة المبيعات" : "Sales dashboard"}</h1>${S.cfg && S.cfg.catalogDate ? `<button class="chip" data-go="stock" style="border:0">${ar ? "البحث في المخزون" : "Stock finder"} ›</button>` : ""}</div>${chipRow(p, "sp", ["y", "w", "m", "lm", "all"], k => ({ y: ar ? "أمس" : "Yesterday", w: ar ? "آخر 7 أيام" : "Last 7 days", m: ar ? "هذا الشهر" : "This month", lm: ar ? "الشهر الماضي" : "Last month", all: ar ? "منذ الافتتاح" : "Since opening" }[k]))}`;
   const sv = R.sv === "emp" ? "emp" : "prod";
   h += `<div class="row" style="gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden">${[["prod", ar ? "المنتجات" : "Products"], ["emp", ar ? "الموظفون" : "Employees"]].map(([k, l]) => `<button data-sv="${k}" class="grow" style="border:0;padding:12px;font-weight:700;background:${sv === k ? "var(--ink)" : "var(--surface)"};color:${sv === k ? "var(--bg)" : "var(--ink)"}">${l}</button>`).join("")}</div>`;
-  if (mgr && sv === "prod") h += `<button class="btn alt" id="sdPdf">${ar ? "تقرير الأداء PDF: من الافتتاح حتى أمس" : "Performance report (PDF): opening day to last night"}</button>`;
+  if (mgr && sv === "prod") h += `<button class="btn alt" id="sdPdf">${ar ? "تقرير الأداء PDF لهذه الفترة" : "Performance report (PDF) for this period"}</button>`;
   if (!d.n) return h + `<div class="card stack"><b>${ar ? "لا توجد مبيعات لهذه الفترة بعد" : "No sales for this period yet"}</b><p class="muted small">${ar ? "تظهر الأرقام بعد رفع ملف مبيعات الأمس." : "The numbers appear once yesterday's sales file is uploaded."}</p>${mgr ? `<button class="btn" data-go="salesup">${ar ? "رفع الملف" : "Upload the file"}</button>` : ""}</div>`;
   const v = d.target ? d.sales / d.target - 1 : null, kpi = (val, lab) => `<div class="kpi"><b class="num">${val}</b><span>${lab}</span></div>`;
   h += `<div class="hero"><div class="muted small">${ar ? "المبيعات (ريال)" : "Sales (SAR)"} · ${fmtD(d.days[0].x)}${d.n > 1 ? " – " + fmtD(d.last) : ""}</div><div class="score num" style="font-size:3rem">${money(d.sales)}</div>
@@ -3198,7 +3201,7 @@ HOOKS.sales = app => {
   app.querySelectorAll("[data-sgx]").forEach(b => b.onclick = () => keepY(() => { R.g = b.dataset.sgx; R.all = false; }));
   app.querySelectorAll("[data-scx]").forEach(b => b.onclick = () => keepY(() => { R.c = b.dataset.scx; R.all = false; }));
   app.querySelectorAll("[data-model]").forEach(b => b.onclick = () => modelSheet(b.dataset.model));
-  const pf = $("#sdPdf", app); if (pf) pf.onclick = async () => { const lab = pf.textContent; pf.disabled = true; pf.textContent = LANG === "ar" ? "جارٍ التجهيز…" : "Making the report…"; try { const r = await perfReport(); await saveBlob(r.blob, r.name); } catch (e) { console.error(e); toast(e.message || String(e)); } pf.disabled = false; pf.textContent = lab; };
+  const pf = $("#sdPdf", app); if (pf) pf.onclick = async () => { const lab = pf.textContent; pf.disabled = true; pf.textContent = LANG === "ar" ? "جارٍ التجهيز…" : "Making the report…"; try { const [pa, pz] = salesRange(R.p || "m"), r = await perfReport(pa, pz); await saveBlob(r.blob, r.name); } catch (e) { console.error(e); toast(e.message || String(e)); } pf.disabled = false; pf.textContent = lab; };
   const al = $("#sdAll", app); if (al) al.onclick = () => keepY(() => { R.all = !R.all; });
 };
 
@@ -3345,8 +3348,8 @@ function perfPages(P) {
       t(c, "Credit follows the sales person number on each sold line in the sales file.", M, y + 14, { z: 8, c: MUT }); } });
   return pages;
 }
-async function perfReport() {
-  const from = closeCfg().openDate, to = addDays(today(), -1); for (let x = from.slice(0, 7) + "-01"; x <= to; x = addDays(x, 32).slice(0, 7) + "-01") await loadMonth(x.slice(0, 7)); await loadCatalog();
+async function perfReport(f0, t0) {
+  const from = f0 && f0 > closeCfg().openDate ? f0 : closeCfg().openDate, to = t0 || addDays(today(), -1); for (let x = from.slice(0, 7) + "-01"; x <= to; x = addDays(x, 32).slice(0, 7) + "-01") await loadMonth(x.slice(0, 7)); await loadCatalog();
   const P = perfData(from, to); if (!P.days.length) throw new Error(LANG === "ar" ? "لا توجد مبيعات محفوظة بعد." : "No sales are saved yet.");
   return { blob: await makePdf(perfPages(P)), name: `Performance ${from} to ${to}.pdf`, P };
 }
@@ -3513,7 +3516,7 @@ function homeAlerts(me) { const lead = iAmLead(); let h = ""; if (typeof tryRead
   return h; }
 
 /* ===================== new version check: the page tells you when an update is ready ===================== */
-const BUILD = "14 Dec 10:19"; let NEWVER = false;
+const BUILD = "14 Dec 11:31"; let NEWVER = false;
 async function verCheck() { if (NEWVER || !/^https?:/.test(location.protocol)) return; try { const r = await fetch("version.txt?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return; const v = (await r.text()).trim(); if (v && v !== BUILD) { NEWVER = true; if (ME) render(); } } catch (e) {} }
 const verReload = () => location.replace(location.pathname + "?v=" + Date.now() + location.hash);
 const verBar = () => (NEWVER ? `<button class="banner" id="verGo" style="width:100%;text-align:start;font-weight:700;background:var(--ok-soft);color:var(--ok);border-color:var(--ok)">${LANG === "ar" ? "يوجد تحديث جديد. اضغط هنا للتحديث." : "A new version is ready. Tap here to update."}</button>` : "");
