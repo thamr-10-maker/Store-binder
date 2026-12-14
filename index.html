@@ -2210,7 +2210,7 @@ VIEWS.leave = (me, mgr) => {
       <h2>${ar ? `تقويم ${LV_YEAR}` : `${LV_YEAR} calendar`}</h2><p class="small muted">${ar ? "الأسود: إجازتي. الرقم الأحمر: عدد من في إجازة ذلك اليوم." : "Black: my leave. The small red number: how many people are off that day."}</p><div class="stack">${lvCalendar(who, ar)}</div>`; }
   if (tab === "team") { const list = lvList(), wait = list.filter(x => x.st !== "ok" && x.st !== "no");
     h += `${lead && wait.length ? `<h2>${ar ? "بانتظار الاعتماد" : "Waiting for approval"} <span class="chip num">${wait.length}</span></h2><div class="stack">${wait.map(x => item(x)).join("")}</div>` : ""}
-      ${lead && list.length ? `<button class="btn alt" id="lvXls">${ar ? "تنزيل الخطة (Excel)" : "Download the plan (Excel)"}</button>` : ""}
+      ${lead ? `<div class="row" style="gap:8px">${list.length ? `<button class="btn alt sm grow" id="lvXls">${ar ? "تنزيل الخطة (Excel)" : "Download the plan (Excel)"}</button>` : ""}${iAmMgr() ? `<label class="btn alt sm grow" style="cursor:pointer">${ar ? "رفع خطة جديدة (Excel)" : "Upload a new plan (Excel)"}<input type="file" id="lvUp" accept=".xlsx,.xls" hidden></label>` : ""}</div>` : ""}
       <h2>${ar ? "كل الإجازات" : "All leaves"}</h2><div class="stack">${list.filter(x => !(lead && wait.includes(x))).map(x => item(x)).join("") || `<div class="card muted">${ar ? "لا شيء بعد." : "Nothing planned yet."}</div>`}</div>
       <h2>${ar ? "أرصدة الفريق" : "Team balances"}</h2><div class="scroll card" style="padding:8px"><table class="t num" style="font-size:.85rem"><tr><th style="text-align:start">${ar ? "الموظف" : "Team member"}</th>${Object.keys(LV_TYPES).map(k => `<th>${L2(k)}</th>`).join("")}</tr>${staffList().map(s => `<tr><td style="text-align:start"><b>${esc(s.short || s.name)}</b></td>${Object.keys(LV_TYPES).map(k => `<td>${lvLeft(s.id, k)} <span class="muted">/ ${lvAllow(s.id, k)}</span></td>`).join("")}</tr>`).join("")}</table></div><p class="small muted">${ar ? "المتبقي / الرصيد." : "Left / balance."}</p>`; }
   if (tab === "comp" && lead) { const sug = compSuggest(), comps = Object.entries(S.hr.comp).map(([id, c]) => ({ id, ...c })).sort((a, b) => (b.at || 0) - (a.at || 0));
@@ -2222,6 +2222,20 @@ VIEWS.leave = (me, mgr) => {
   return h;
 };
 HOOKS.leave = app => {
+  const lu = $("#lvUp", app); if (lu) lu.onchange = async e => { const f = e.target.files[0], ar = LANG === "ar"; e.target.value = ""; if (!f) return;
+    try { const X = await loadXlsx(), wb = X.read(await f.arrayBuffer()), sh = wb.Sheets["Leave plan"] || wb.Sheets[wb.SheetNames[0]], rows = X.utils.sheet_to_json(sh, { header: 1, raw: true, defval: "" });
+      const hd = (rows[0] || []).map(x => String(x).trim().toLowerCase()), col = n => hd.indexOf(n), cE = col("employee no."), cT = col("type"), cF = col("from"), cTo = col("to"), cS = col("status"), cN = col("note");
+      if (cE < 0 || cT < 0 || cF < 0 || cTo < 0) { toast(ar ? "هذا ليس ملف خطة الإجازات" : "This is not a leave plan file"); return; }
+      const iso = v => (typeof v === "number" ? new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 864e5).toISOString().slice(0, 10) : String(v).trim().slice(0, 10)), tk = v => Object.keys(LV_TYPES).find(k => LV_TYPES[k][0].toLowerCase() === String(v).trim().toLowerCase());
+      const recs = [], bad = []; rows.slice(1).forEach((r, i) => { if (!String(r[cE]).trim()) return; const who = String(r[cE]).trim(), type = tk(r[cT]), from = iso(r[cF]), to = iso(r[cTo]);
+        if (!staff(who) || !type || !/^\d{4}-\d\d-\d\d$/.test(from) || !/^\d{4}-\d\d-\d\d$/.test(to) || to < from) { bad.push(i + 2); return; }
+        const st = cS >= 0 ? String(r[cS]).trim().toLowerCase() : ""; recs.push({ who, type, from, to, days: dSpan(from, to), st: st === "declined" ? "no" : st === "waiting" ? "plan" : "ok", note: cN >= 0 ? String(r[cN]).trim() : "", by: ME, at: Date.now(), okBy: ME, okAt: Date.now() }); });
+      if (bad.length) { toast(ar ? `صفوف غير مفهومة: ${bad.slice(0, 6).join(", ")}. لم يتغير شيء.` : `Rows not understood: ${bad.slice(0, 6).join(", ")}. Nothing was changed.`); return; }
+      if (!recs.length) { toast(ar ? "الملف فارغ" : "The file has no leaves"); return; }
+      const now = lvList().length, ppl = new Set(recs.map(x => x.who)).size;
+      ask(ar ? `استبدال الخطة كلها؟` : "Replace the whole leave plan?", ar ? `سيتم حذف ${now} إجازة حالية وإضافة ${recs.length} إجازة لـ ${ppl} موظف من الملف. أيام التعويض والحضور لا تتغير.` : `The ${now} leaves in the plan now will be removed, and ${recs.length} leaves for ${ppl} people will be added from the file. Comp off and attendance are not changed.`, ar ? "استبدال" : "Replace", async () => {
+        try { await hrTx(d => { d.leave = {}; recs.forEach((x, i) => { d.leave[lvId() + i] = x; }); }); toast(ar ? `تم تحميل ${recs.length} إجازة` : `${recs.length} leaves loaded`); } catch (err) { console.error(err); toast(ar ? "تعذّر الحفظ" : "Could not save"); } render(); }, true);
+    } catch (err) { console.error(err); toast(ar ? "تعذّر قراءة الملف" : "Could not read the file"); } };
   const lx = $("#lvXls", app); if (lx) lx.onclick = async () => { try { const X = await loadXlsx(), ST = { ok: "Approved", no: "Declined" }, rows = [["Team member", "Employee no.", "Role", "Type", "From", "To", "Days", "Status", "Busy season", "Note"]];
       lvList().forEach(x => { const m = staff(x.who); rows.push([m ? m.name : x.who, x.who, m && ROLES[m.role] ? ROLES[m.role].en : "", LV_TYPES[x.type] ? LV_TYPES[x.type][0] : x.type, x.from, x.to, x.days, ST[x.st] || "Waiting", seasonsIn(x.from, x.to).map(z => z.n[0]).join(", "), x.note || ""]); });
       const bal = [["Team member", "Employee no."].concat(...Object.keys(LV_TYPES).map(k => [LV_TYPES[k][0] + " left", LV_TYPES[k][0] + " balance"]))]; staffList().forEach(m => bal.push([m.name, m.id].concat(...Object.keys(LV_TYPES).map(k => [lvLeft(m.id, k), lvAllow(m.id, k)]))));
@@ -3431,7 +3445,7 @@ function homeAlerts(me) { const lead = iAmLead(); let h = "";
   return h; }
 
 /* ===================== new version check: the page tells you when an update is ready ===================== */
-const BUILD = "14 Dec 02:54"; let NEWVER = false;
+const BUILD = "14 Dec 03:22"; let NEWVER = false;
 async function verCheck() { if (NEWVER || !/^https?:/.test(location.protocol)) return; try { const r = await fetch("version.txt?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return; const v = (await r.text()).trim(); if (v && v !== BUILD) { NEWVER = true; if (ME) render(); } } catch (e) {} }
 const verReload = () => location.replace(location.pathname + "?v=" + Date.now() + location.hash);
 const verBar = () => (NEWVER ? `<button class="banner" id="verGo" style="width:100%;text-align:start;font-weight:700;background:var(--ok-soft);color:var(--ok);border-color:var(--ok)">${LANG === "ar" ? "يوجد تحديث جديد. اضغط هنا للتحديث." : "A new version is ready. Tap here to update."}</button>` : "");
