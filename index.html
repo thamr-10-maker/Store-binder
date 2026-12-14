@@ -557,7 +557,7 @@ const tryonCfg = () => { const c = S.cfg || {}, t = c.tryonV === 2 && c.tryon ? 
 const tryonChecked = d => (d.checkedBy ? nameId(d.checkedBy) : [...new Set(["z1", "z2"].map(z => d["by_" + z]).filter(Boolean))].map(id => shortName(id)).join(" / "));
 function tryonFields() {                     // one question per try-on model
   const t = tryonCfg(); const out = [];
-  ["z1", "z2"].forEach(z => (t[z] || []).forEach((it, i) => { if (it && it.item) out.push({ k: `${z}_${i}`, g: z, t: "num", q: q(`${it.item}: how many pairs are on the floor?`, `${it.item}: كم زوجاً موجود في الصالة؟`), hint: it.sys !== "" && it.sys != null ? q(`System quantity: ${it.sys}`, `كمية النظام: ${it.sys}`) : null }); }));
+  ["z1", "z2"].forEach(z => (t[z] || []).forEach((it, i) => { if (it && it.item) out.push({ k: `${z}_${i}`, g: z, t: "num", q: q(`${it.item}: how many pairs are on the floor?`, `${it.item}: كم زوجاً موجود في الصالة؟`), hint: it.sys !== "" && it.sys != null ? (() => { const m = typeof tryModels === "function" ? tryModels()[it.item] : null, a = m && m.M ? m.M.z.length : 0, b = m && m.W ? m.W.z.length : 0; return m ? q(`System quantity: ${it.sys} (men ${a}, women ${b})`, `كمية النظام: ${it.sys} (رجالي ${a}، نسائي ${b})`) : q(`System quantity: ${it.sys}`, `كمية النظام: ${it.sys}`); })() : null }); }));
   out.push({ k: "checkedBy", t: "staff", q: q("Closing checked by", "تم الفحص عند الإغلاق بواسطة"), def: "me" });
   return out;
 }
@@ -2923,6 +2923,55 @@ HOOKS.jobs = app => {
     send.disabled = true; try { await jobSave(id, rec); R.jd = null; R.tab = "goals"; R.jo = id; toast(ar ? "أُرسلت إلى الفريق" : "Sent to the team"); } catch (e) { console.error(e); toast(ar ? "تعذّر الحفظ. حاول مرة أخرى." : "Could not save. Try again."); } render(); };
 };
 
+/* ===================== the magic wall: the list of try-on pairs, loaded from the store's own file =====================
+   Each line of the file is one try-on pair: item code, barcode, model, size, gender. The list feeds the daily Try ON count. */
+let TRYON = null, tryLoading = null;
+function loadTryon(force) { if (!tryLoading || force) tryLoading = (async () => { try { if (S.mode === "cloud") { const d = await DB.doc("stock/tryon").get(); TRYON = d.exists ? JSON.parse(d.data().json) : { styles: [] }; } else { const t = localStorage.getItem("sb-tryon"); TRYON = t ? JSON.parse(t) : { styles: [] }; } } catch (e) { console.error(e); TRYON = { styles: [] }; } return TRYON; })(); return tryLoading; }
+async function saveTryon() { const json = JSON.stringify(TRYON); if (S.mode === "cloud") await DB.doc("stock/tryon").set({ json, at: Date.now() }); else { try { localStorage.setItem("sb-tryon", json); } catch (e) {} } }
+const tryReady = () => { if (!TRYON && !tryLoading) loadTryon().then(() => { if (ME) render(); }); return TRYON || { styles: [] }; };
+const tryModels = () => { const m = {}; tryReady().styles.forEach(s => { const o = (m[s.n] = m[s.n] || { n: s.n, M: null, W: null, tot: 0 }); o[s.g] = s; o.tot += s.z.length; }); return m; };
+function parseTryon(rows) {
+  const hi = rows.findIndex(r => r.some(c => /^bar ?code$/i.test(String(c).trim())) && r.some(c => /^size$/i.test(String(c).trim()))); if (hi < 0) return null;
+  const H = rows[hi].map(c => String(c).trim().toLowerCase()), col = re => H.findIndex(h => re.test(h)), cI = col(/^item$|item code|style/), cB = col(/^bar ?code$/), cN = col(/desc|name|model/), cZ = col(/^size$/), cG = col(/gender/); if (cB < 0 || cN < 0 || cZ < 0) return null;
+  const by = {}; let n = 0;
+  rows.slice(hi + 1).forEach(r => { const b = String(r[cB] == null ? "" : r[cB]).trim().replace(/\.0+$/, ""), z = String(r[cZ] == null ? "" : r[cZ]).trim(); if (!/^\d{8,14}$/.test(b) || !z) return;
+    let nm = String(r[cN] || "").trim(); const cut = nm.match(/^(.*?)\s+[MW]\s+\S/); if (cut) nm = cut[1].trim();
+    const g = /^w/i.test(String(cG >= 0 ? r[cG] : "").trim()) ? "W" : "M", code = cI >= 0 ? String(r[cI] || "").trim() : "", k = nm + "|" + g + "|" + code, o = (by[k] = by[k] || { n: nm, g, c: code, z: [], b: [] });
+    if (!o.b.includes(b)) { o.z.push(z); o.b.push(b); n++; } });
+  const styles = Object.values(by); styles.forEach(s => { const ix = s.z.map((_, i) => i).sort((a, b) => parseFloat(s.z[a]) - parseFloat(s.z[b])); s.z = ix.map(i => s.z[i]); s.b = ix.map(i => s.b[i]); });
+  return n ? { styles, pairs: n } : null;
+}
+/* the two walls of the daily count are rebuilt from the list: a model keeps its wall, a new model goes where there is room */
+function tryWalls(styles) { const cur = tryonCfg(), tot = {}; styles.forEach(s => { tot[s.n] = (tot[s.n] || 0) + s.z.length; });
+  const key = x => String(x).toLowerCase().replace(/\s+/g, " ").trim(), wallOf = n => { for (const z of ["z1", "z2"]) if ((cur[z] || []).some(i => i && (key(i.item) === key(n) || key(i.item).startsWith(key(n) + " pro")))) return z; return "z2"; };
+  const out = { z1: [], z2: [] }; Object.keys(tot).forEach(n => { let z = wallOf(n); if (out[z].length >= TRY_CAP[z]) z = z === "z1" ? "z2" : "z1"; if (out[z].length < TRY_CAP[z]) out[z].push({ fam: z === "z1" ? "Wall 1" : "Wall 2", item: n, sys: String(tot[n]) }); });
+  return out; }
+VIEWS.magic = (me, mgr) => {
+  const ar = LANG === "ar", t = tryReady(), models = tryModels(), walls = tryonCfg(), pairs = t.styles.reduce((a, s) => a + s.z.length, 0), p = R.tp;
+  const run = s => { if (!s) return ""; const have = new Set(s.z.map(Number)), lo = Math.min(...have), hi = Math.max(...have), chips = []; for (let v = lo; v <= hi + 1e-9; v += 0.5) chips.push(`<span class="chip num" style="${have.has(v) ? "" : "background:none;border:1px dashed var(--line);color:var(--muted);text-decoration:line-through"}">${v}</span>`); return `<div><div class="small muted" style="margin-bottom:4px">${s.g === "M" ? (ar ? "رجالي" : "Men") : (ar ? "نسائي" : "Women")} · <span class="num">${s.z.length}</span></div><div class="row" style="gap:4px;flex-wrap:wrap">${chips.join("")}</div></div>`; };
+  const card = (n, z) => { const m = models[n]; if (!m) return ""; return `<div class="card stack"><div class="row"><b class="grow">${esc(n)}</b>${mgr ? `<button class="chip" data-tw="${esc(n)}" style="border:0">${z === "z1" ? (ar ? "الجدار 1" : "Wall 1") : (ar ? "الجدار 2" : "Wall 2")} ⇄</button>` : ""}<span class="chip acc num">${m.tot}</span></div>${run(m.M)}${run(m.W)}</div>`; };
+  const listed = new Set([...(walls.z1 || []), ...(walls.z2 || [])].map(i => i.item)), rest = Object.keys(models).filter(n => !listed.has(n));
+  let h = `<h1>${ar ? "جدار التجربة" : "Magic wall"}</h1>`;
+  if (p) h += `<div class="card stack"><h3>${ar ? "الملف جاهز" : "The file is ready"}</h3><p><b class="num">${p.pairs}</b> ${ar ? "زوج تجربة" : "try-on pairs"} · <b class="num">${new Set(p.styles.map(s => s.n)).size}</b> ${ar ? "موديل" : "models"}</p><p class="small muted">${ar ? "سيستبدل القائمة الحالية ويحدّث كميات النظام في جرد أحذية التجربة اليومي." : "This replaces the list here and updates the system quantities in the daily Try ON count."}</p><div class="row"><button class="btn alt grow" id="tpNo">${T("cancel")}</button><button class="btn grow" id="tpGo">${ar ? "حفظ القائمة" : "Save the list"}</button></div></div>`;
+  else if (pairs) h += `<div class="kpis" style="grid-template-columns:1fr 1fr"><div class="kpi"><b class="num">${pairs}</b><span>${ar ? "زوج تجربة" : "try-on pairs"}</span></div><div class="kpi"><b class="num">${Object.keys(models).length}</b><span>${ar ? "موديل" : "models"}</span></div></div>`;
+  else h += `<div class="card muted">${mgr ? (ar ? "ارفع ملف أحذية التجربة لتظهر القائمة هنا." : "Upload the try-on file and the list shows here.") : (ar ? "لم تُحمّل قائمة أحذية التجربة بعد." : "The try-on list has not been loaded yet.")}</div>`;
+  if (pairs && !p) { [["z1", ar ? "الجدار 1" : "Wall 1"], ["z2", ar ? "الجدار 2" : "Wall 2"]].forEach(([z, lab]) => { const its = (walls[z] || []).filter(i => models[i.item]); if (its.length) h += `<section class="hgrp"><div class="hlab">${lab} · <span class="num">${its.reduce((a, i) => a + models[i.item].tot, 0)}</span></div><div class="stack">${its.map(i => card(i.item, z)).join("")}</div></section>`; });
+    if (rest.length) h += `<section class="hgrp"><div class="hlab">${ar ? "غير موزّع على جدار" : "Not on a wall yet"}</div><div class="stack">${rest.map(n => card(n, "")).join("")}</div></section>`;
+    h += `<p class="small muted">${ar ? "المقاس المشطوب لا يوجد له زوج تجربة." : "A crossed-out size has no try-on pair."}${t.at ? ` ${ar ? "آخر تحديث" : "List loaded"} ${fmtD(new Date(t.at - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10))}.` : ""}</p>`; }
+  if (mgr && !p) h += `<label class="btn alt" style="cursor:pointer">${pairs ? (ar ? "رفع قائمة جديدة (Excel)" : "Upload a new list (Excel)") : (ar ? "رفع ملف أحذية التجربة (Excel)" : "Upload the try-on file (Excel)")}<input type="file" id="tpFile" accept=".xlsx,.xls,.csv" hidden></label>`;
+  return h;
+};
+HOOKS.magic = app => {
+  const ar = LANG === "ar", f = $("#tpFile", app);
+  if (f) f.onchange = async e => { const file = e.target.files[0]; e.target.value = ""; if (!file) return; try { const X = await loadXlsx(), wb = X.read(await file.arrayBuffer()); let got = null; for (const n of wb.SheetNames) { got = parseTryon(X.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" })); if (got) break; }
+      if (!got) { toast(ar ? "لم أجد أعمدة الباركود والمقاس في الملف" : "The file has no Barcode and Size columns"); return; } R.tp = got; render(); } catch (err) { console.error(err); toast(ar ? "تعذّر قراءة الملف" : "Could not read the file"); } };
+  const no = $("#tpNo", app); if (no) no.onclick = () => { R.tp = null; render(); };
+  const go2 = $("#tpGo", app); if (go2) go2.onclick = async () => { const p = R.tp; if (!p) return; go2.disabled = true; try { TRYON = { at: Date.now(), by: ME, styles: p.styles }; await saveTryon(); Data.saveCfg({ tryonV: 2, tryon: tryWalls(p.styles) }); R.tp = null; toast(ar ? "حُفظت القائمة" : "List saved"); } catch (err) { console.error(err); toast(ar ? "تعذّر الحفظ" : "Could not save"); } render(); };
+  app.querySelectorAll("[data-tw]").forEach(b => b.onclick = () => { const n = b.dataset.tw, w = tryonCfg(), from = (w.z1 || []).some(i => i.item === n) ? "z1" : (w.z2 || []).some(i => i.item === n) ? "z2" : "", to = from === "z1" ? "z2" : "z1", m = tryModels()[n];
+    if ((w[to] || []).length >= TRY_CAP[to]) { toast(ar ? "هذا الجدار ممتلئ" : "That wall is full"); return; }
+    const o = { z1: (w.z1 || []).filter(i => i.item !== n), z2: (w.z2 || []).filter(i => i.item !== n) }; o[to] = o[to].concat({ fam: to === "z1" ? "Wall 1" : "Wall 2", item: n, sys: String(m ? m.tot : "") }); const y = window.scrollY; Data.saveCfg({ tryonV: 2, tryon: o }); render(); window.scrollTo(0, y); });
+};
+
 /* ===================== refund log from one photo of the refund receipt =====================
    The receipt is read as text. The date, time, document number, item code, quantity, amount and payment type go into the form,
    the item name comes from the item list, and the person only checks the result and saves. */
@@ -3383,7 +3432,7 @@ HOOKS.close = app => {
 
 /* ===================== the map of the app: five tabs, each one a short grouped list ===================== */
 const NAV = [["home", ["Today", "اليوم"], "home"], ["team", ["Team", "الفريق"], "team"], ["hsales", ["Sales", "المبيعات"], "sales"], ["hstock", ["Stock", "المخزون"], "stock"], ["more", ["More", "المزيد"], "more"]];
-const HUB_OF = { rota: "team", plan: "team", breaks: "team", jobs: "team", leave: "team", sales: "hsales", close: "hsales", msale: "hsales", callbacks: "hsales", salesup: "hsales", budget: "hsales", dsr: "hsales", safe: "hsales", stock: "hstock", racks: "hstock", requests: "hstock", forms: "more", records: "more", printing: "more", binder: "more", review: "more", audit: "more", config: "more", zones: "more" };
+const HUB_OF = { rota: "team", plan: "team", breaks: "team", jobs: "team", leave: "team", sales: "hsales", close: "hsales", msale: "hsales", callbacks: "hsales", salesup: "hsales", budget: "hsales", dsr: "hsales", safe: "hsales", stock: "hstock", racks: "hstock", requests: "hstock", magic: "hstock", forms: "more", records: "more", printing: "more", binder: "more", review: "more", audit: "more", config: "more", zones: "more" };
 const tabOf = v => (v === "salesup" && R.focus === "recv" ? "hstock" : HUB_OF[v] || v);
 const backBar = () => { const hub = tabOf(R.view); if (hub === R.view) return ""; const t = NAV.find(n => n[0] === hub); return t ? `<button class="back" data-go="${hub}"><span class="flip" style="display:inline-block">‹</span> ${t[1][LANG === "ar" ? 1 : 0]}</button>` : ""; };
 ICON.team = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.700 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M16.500 14.200c2.600.300 4.500 2.500 4.500 5.300"/></svg>';
@@ -3420,7 +3469,7 @@ VIEWS.hstock = (me, mgr) => {
   const rk = safely(() => { const dt = today(); rackReady(dt); const x = S.rack[dt] && S.rack[dt].a[ME]; return x ? [(x.done ? "✓ " : "") + RACKS[x.r].id, x.done ? "ok" : ""] : ["", ""]; }) || ["", ""];
   return `<h1>${ar ? "المخزون" : "Stock"}</h1>
     ${has || mgr ? `<button class="btn" data-go="stock" style="min-height:60px;font-size:1.05rem">${ar ? "ابحث عن صنف أو امسحه" : "Find or scan an item"}</button>` : ""}
-    ${hubGroup(ar ? "المخزن" : "Stockroom", [hubRow("racks", ar ? "الرفوف" : "Racks", rk[0], rk[1]), mgr || lead ? hubRow("salesup", ar ? "استلام بضاعة" : "Receive a delivery", "", "", "recv") : "", mgr ? hubRow("requests", ar ? "طلبات لم تتوفر" : "Items customers asked for") : ""])}`;
+    ${hubGroup(ar ? "المخزن" : "Stockroom", [hubRow("magic", ar ? "جدار التجربة" : "Magic wall", safely(() => { const n = tryReady().styles.reduce((x, y) => x + y.z.length, 0); return n ? (ar ? `${n} زوج` : `${n} pairs`) : ""; })), hubRow("racks", ar ? "الرفوف" : "Racks", rk[0], rk[1]), mgr || lead ? hubRow("salesup", ar ? "استلام بضاعة" : "Receive a delivery", "", "", "recv") : "", mgr ? hubRow("requests", ar ? "طلبات لم تتوفر" : "Items customers asked for") : ""])}`;
 };
 VIEWS.more = (me, mgr) => {
   const ar = LANG === "ar";
@@ -3445,7 +3494,7 @@ function homeAlerts(me) { const lead = iAmLead(); let h = "";
   return h; }
 
 /* ===================== new version check: the page tells you when an update is ready ===================== */
-const BUILD = "14 Dec 03:22"; let NEWVER = false;
+const BUILD = "14 Dec 10:11"; let NEWVER = false;
 async function verCheck() { if (NEWVER || !/^https?:/.test(location.protocol)) return; try { const r = await fetch("version.txt?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return; const v = (await r.text()).trim(); if (v && v !== BUILD) { NEWVER = true; if (ME) render(); } } catch (e) {} }
 const verReload = () => location.replace(location.pathname + "?v=" + Date.now() + location.hash);
 const verBar = () => (NEWVER ? `<button class="banner" id="verGo" style="width:100%;text-align:start;font-weight:700;background:var(--ok-soft);color:var(--ok);border-color:var(--ok)">${LANG === "ar" ? "يوجد تحديث جديد. اضغط هنا للتحديث." : "A new version is ready. Tap here to update."}</button>` : "");
