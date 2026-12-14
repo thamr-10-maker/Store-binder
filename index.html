@@ -853,11 +853,12 @@ function tasksFor(date) {
     const c = cfgForm(id), f = FORMS[id], [sh, tier] = autoOf(id), fixed = c.who && staff(c.who) && staff(c.who).role !== "sm" && !isOff(date, c.who) ? c.who : "";
     const mk = (key, group, gi) => { const ov = (p.tasks && p.tasks[key]) || {}, done = taskDone(id, date, group);
       if (sd < date && done) return null;                                    // weekly and monthly jobs show once: after they are done they do not come back on later days
-      const main = p.tasks && p.tasks[id] && "who" in p.tasks[id] ? p.tasks[id].who : null;
-      const who = "who" in ov ? ov.who : group ? autoPick(date, sh, f.zones ? "sales" : GROUP_TIER[group] || "sales", load, dn + fi + gi) || main || "" : main !== null ? main : fixed || autoPick(date, sh, tier, load, dn + fi);
+      /* a person picked by hand keeps the task only while they are working that day: after a rota change the task moves to someone on shift */
+      const gone = w => !!w && !done && isOff(date, w), main0 = p.tasks && p.tasks[id] && "who" in p.tasks[id] ? p.tasks[id].who : null, main = gone(main0) ? null : main0, was = "who" in ov && gone(ov.who) ? ov.who : !("who" in ov) && !group && gone(main0) ? main0 : "";
+      const who = "who" in ov && !gone(ov.who) ? ov.who : group ? autoPick(date, sh, f.zones ? "sales" : GROUP_TIER[group] || "sales", load, dn + fi + gi) || main || "" : main !== null ? main : fixed || autoPick(date, sh, tier, load, dn + fi);
       if (who) load[who] = (load[who] || 0) + 1;
       const wsh = who ? shiftOf(date, who) : "";
-      return { key, id, group, date, due: "", sh: ["AM", "PM"].includes(wsh) ? wsh : sh, who, done, late: !done && date < now, carried: sd < date, title: L(f.title) + (group ? " · " + groupLabel(id, group) : splitable(f) && isSplit(id, date) ? " · " + finalLabel(f) : "") }; };
+      return { key, id, group, date, was, due: "", sh: ["AM", "PM"].includes(wsh) ? wsh : sh, who, done, late: !done && date < now, carried: sd < date, title: L(f.title) + (group ? " · " + groupLabel(id, group) : splitable(f) && isSplit(id, date) ? " · " + finalLabel(f) : "") }; };
     if (splitable(f) && isSplit(id, date)) groupsOf(id).forEach((g, gi) => { const t = mk(`${id}:${g}`, g, gi + 1); if (t) out.push(t); });
     if (!(f.zones && isSplit(id, date))) { const t = mk(id, null, 0); if (t) out.push(t); }      // a split count has no extra final task: the people who counted the walls are the checkers
   });
@@ -1228,7 +1229,7 @@ VIEWS.plan = (me, mgr) => {
   if (canT) h += `<div class="sec"><h2>${T("onDuty")}</h2><span class="num">${on.length}/${people.length}</span></div>
     <div class="row">${people.map(s => `<button class="chip ${isOff(d, s.id) ? "" : "acc"}" data-duty="${esc(s.id)}" style="border:0;padding:8px 12px;font-size:.88rem">${isOff(d, s.id) ? "○" : "●"} ${esc(s.short || s.name)}</button>`).join("")}</div>
     <div class="sec"><h2>${ar ? "المهام" : "Tasks"}</h2><span class="num">${tasks.length}</span></div>
-    <div class="stack">${tasks.map(t => `<div class="card stack" style="border-inline-start:6px solid var(--${t.done ? "ok" : t.late ? "bad" : "line"})"><div class="row"><b class="grow">${esc(t.title)}</b>${t.done ? `<span class="chip ok">✓</span>` : ""}</div>
+    <div class="stack">${tasks.map(t => `<div class="card stack" style="border-inline-start:6px solid var(--${t.done ? "ok" : t.late ? "bad" : "line"})"><div class="row"><b class="grow">${esc(t.title)}</b>${t.done ? `<span class="chip ok">✓</span>` : ""}</div>${t.was ? `<div class="small" style="color:var(--warn)">${ar ? `كانت مع ${esc(shortName(t.was))} وهو خارج الدوام اليوم` : `Was with ${esc(shortName(t.was))}, who is off today`}</div>` : ""}
       <div class="row"><div class="grow" style="min-width:150px">${sel(t)}</div><span class="chip">${shLabel(t.sh)}</span>${t.group ? "" : `<button class="btn sm alt" data-skip="${t.id}" title="Skip this day">${ar ? "تخطي" : "Skip"}</button>`}</div></div>`).join("") || `<div class="card muted">${T("nothingYet")}</div>`}</div>`;
   if (canZ) h += `<div class="sec"><h2>${ar ? "المناطق" : "Zones"}</h2><button class="btn sm alt" id="plZCopy">${ar ? "نسخ مناطق اليوم السابق" : "Copy zones from the day before"}</button></div>
     <div class="stack">${zl.map(z => { const asg = zoneAsg(d, z.id); return `<div class="card stack" style="border-inline-start:6px solid var(--${asg.length ? "ok" : "line"})"><div class="row"><b class="grow">${esc(z.name)}</b><button class="pill" data-zdel="${esc(z.id)}" style="min-height:34px;padding:4px 12px;color:var(--bad);font-size:.8rem">${ar ? "حذف المنطقة" : "Delete zone"}</button></div>
@@ -1668,7 +1669,10 @@ const ZONE_DEF = () => { const z = {}; for (let i = 1; i <= 6; i++) z["z" + i] =
 /* zones saved before version 3 are ignored, so every store starts from Zone 1 to Zone 6 */
 const zoneCfg = () => { const z = S.cfg && S.cfg.zones; return S.cfg && S.cfg.zonesV === 3 && z && Object.keys(z).length ? z : ZONE_DEF(); };
 const zoneList = all => Object.entries(zoneCfg()).map(([id, z]) => ({ id, ...z })).filter(z => all || z.active !== false).sort((a, b) => (a.ord || 0) - (b.ord || 0));
-const zoneAsg = (date, zid) => { const v = (planOf(date).zones || {})[zid]; if (!v) return []; if (Array.isArray(v.list)) return v.list.filter(a => a && a.who); return ["AM", "PM"].filter(s => v[s]).map(s => ({ who: v[s], s })); };
+const zoneAsgRaw = (date, zid) => { const v = (planOf(date).zones || {})[zid]; if (!v) return []; if (Array.isArray(v.list)) return v.list.filter(a => a && a.who); return ["AM", "PM"].filter(s => v[s]).map(s => ({ who: v[s], s })); };
+/* zones follow the rota of the day: someone who is now off drops out of the zone, and the shift shown is the one they really work */
+const zoneAsg = (date, zid) => zoneAsgRaw(date, zid).filter(a => !isOff(date, a.who)).map(a => { const sh = shiftOf(date, a.who); return ["AM", "PM"].includes(sh) && sh !== a.s ? Object.assign({}, a, { s: sh }) : a; });
+const zoneGaps = date => zoneList().map(z => ({ z, gone: zoneAsgRaw(date, z.id).filter(a => isOff(date, a.who)).map(a => a.who), left: zoneAsg(date, z.id).length })).filter(x => x.gone.length);
 const zonesOf = (date, sid) => zoneList().flatMap(z => zoneAsg(date, z.id).filter(a => a.who === sid).map(a => ({ z, s: a.s })));
 const saveZones = patch => { const has = S.cfg && S.cfg.zonesV === 3 && S.cfg.zones && Object.keys(S.cfg.zones).length; if (has) return Data.saveCfg({ zones: patch }); const c = clone(S.cfg); c.zones = deepMerge(ZONE_DEF(), patch); c.zonesV = 3; return Data.setCfg(c); };
 /* one-time: the store asked for a Zone 7. Added the first time a manager opens the app after this update, then never again. */
@@ -1950,7 +1954,10 @@ const BRK_LENS = [10, 15, 20, 30, 45, 60, 90];
 const brkLen = () => +((S.cfg && S.cfg.brkLen) || 30);          // the normal length of a break, in minutes
 const lenOf = p => +(p.len || 60);                              // breaks saved before lengths existed were one hour
 S.brk = S.brk || {}; const brkSubs = {};
-const brkOf = date => S.brk[date] || { date, picks: {}, extra: [] };
+const brkOf = date => brkClean(date, S.brk[date] || { date, picks: {}, extra: [] });
+/* breaks follow the rota of the day: a break kept by someone who is now off, or outside the shift they now work, is dropped so the time is free again */
+function brkClean(date, d) { if (!d || !d.picks || !S.rotas[weekStart(date)]) return d; Object.keys(d.picks).forEach(id => { const p = d.picks[id]; if (!p || !staff(id)) return; if (isOff(date, id)) { delete d.picks[id]; return; }
+    const sh = shiftOf(date, id); if (!["AM", "PM"].includes(sh)) return; const w = shiftTime(date, sh, id).split("-").map(x => hm(x)); if (w.length !== 2 || w[0] === null || w[1] === null) return; let [a, b] = w; if (b <= a) b += 1440; let t = hm(p.t); if (t === null) return; if (t < a && b > 1440) t += 1440; if (t < a || t + lenOf(p) > b) delete d.picks[id]; }); return d; }
 function brkWatch(date) {
   if (brkSubs[date]) return; brkSubs[date] = true;
   if (S.mode === "cloud") DB.doc("brk/" + date).onSnapshot(s => { S.brk[date] = s.exists ? clone(s.data()) : { date, picks: {}, extra: [] }; notify(); }, e => console.error("brk", e));
@@ -1959,7 +1966,7 @@ function brkWatch(date) {
 /* every change is checked against the newest copy on the server, so two people can never get the same time */
 async function brkTx(date, fn) {
   if (S.mode === "cloud") { const fs = firebase.firestore(), ref = fs.doc("brk/" + date);
-    await fs.runTransaction(async tx => { const s = await tx.get(ref), d = s.exists ? s.data() : { date, picks: {}, extra: [] }; d.picks = d.picks || {}; d.extra = d.extra || []; fn(d); tx.set(ref, JSON.parse(JSON.stringify(d))); }); }
+    await fs.runTransaction(async tx => { const s = await tx.get(ref), d = s.exists ? s.data() : { date, picks: {}, extra: [] }; d.picks = d.picks || {}; d.extra = d.extra || []; brkClean(date, d); fn(d); tx.set(ref, JSON.parse(JSON.stringify(d))); }); }
   else { const d = clone(brkOf(date)); d.picks = d.picks || {}; d.extra = d.extra || []; fn(d); S.brk[date] = d; try { const all = JSON.parse(localStorage.getItem("sb-brk") || "{}"); all[date] = d; localStorage.setItem("sb-brk", JSON.stringify(all)); } catch (e) {} notify(); }
 }
 const hm = t => { const m = String(t).match(/(\d{1,2}):(\d{2})/); return m ? +m[1] * 60 + +m[2] : null; }, hmS = n => `${pad2(Math.floor(n / 60) % 24)}:${pad2(n % 60)}`, brkSpan = (t, len) => `${t} – ${hmS(hm(t) + (len || brkLen()))}`;
@@ -2065,7 +2072,11 @@ async function rackMake(date) {
 function rackReady(date) {
   rackWatch(date); if (date !== today() || !(date in S.rack)) return; const known = S.rotas[weekStart(date)] || Date.now() - RACK_T0 > 6000;
   if (S.rack[date] === null) { if (known) rackMake(date); else setTimeout(notify, 6200); return; }
-  const d = S.rack[date]; if (known && !iAmMgr() && rackTeam(date).some(s => s.id === ME) && !d.a[ME] && !(d.out || []).includes(ME) && !rackMaking[date + ME]) { rackMaking[date + ME] = true; rackTx(date, cur => cur && !cur.a[ME] ? rackGive(Object.assign(cur, { skip: cur.skip || [] }), [ME]) : null).catch(e => { console.error(e); rackMaking[date + ME] = false; }); }
+  const d = S.rack[date];
+  /* racks follow the rota of the day: the rack of someone who is now off goes back to be given out, and someone added to the day gets one */
+  if (known && iAmLead() && !rackMaking[date + "fix"]) { const off = Object.keys(d.a).filter(id => !d.a[id].done && isOff(date, id)), add = rackTeam(date).map(x => x.id).filter(id => !d.a[id] && !(d.out || []).includes(id));
+    if (off.length || add.length) { rackMaking[date + "fix"] = true; rackTx(date, cur => { if (!cur) return null; cur.skip = cur.skip || []; let ch = false; Object.keys(cur.a).forEach(id => { if (!cur.a[id].done && isOff(date, id)) { cur.skip.unshift(cur.a[id].r); delete cur.a[id]; ch = true; } }); const need = rackTeam(date).map(x => x.id).filter(id => !cur.a[id] && !(cur.out || []).includes(id)); if (need.length) { rackGive(cur, need); ch = true; } return ch ? cur : null; }).catch(e => console.error(e)).then(() => setTimeout(() => { rackMaking[date + "fix"] = false; }, 4000)); } }
+  if (known && !iAmMgr() && rackTeam(date).some(s => s.id === ME) && !d.a[ME] && !(d.out || []).includes(ME) && !rackMaking[date + ME]) { rackMaking[date + ME] = true; rackTx(date, cur => cur && !cur.a[ME] ? rackGive(Object.assign(cur, { skip: cur.skip || [] }), [ME]) : null).catch(e => { console.error(e); rackMaking[date + ME] = false; }); }
 }
 const rackName = (r, ar) => `${RACKS[r].id} · ${ar ? RACK_G[RACKS[r].g][1] : RACK_G[RACKS[r].g][0]}`;
 VIEWS.racks = (me, mgr0) => {
@@ -3516,10 +3527,12 @@ VIEWS.forms = (me, mgr) => {
 function homeAlerts(me) { const lead = iAmLead(); let h = ""; if (typeof tryReady === "function") tryReady();
   h += safely(() => { msWatch(); return msList().some(x => !x.posAt && (lead || x.by === ME)) ? msaleCard(me) : ""; });
   h += safely(() => { hrWatch(); return lead && (lvList().some(x => x.st !== "ok" && x.st !== "no") || compSuggest().length) ? leaveCard(me) : ""; });
+  h += safely(() => { const p = planOf(today()); if (!(lead || isZoner(ME) || p.zoneBy === ME)) return ""; const g = zoneGaps(today()); if (!g.length) return ""; const ar = LANG === "ar";
+    return `<button class="task late" data-go="plan"><span class="grow"><b>${ar ? "تغيّر جدول اليوم: مناطق تحتاج توزيعاً" : "Today's rota changed: zones to reassign"}</b><small>${g.map(x => `${esc(x.z.name)}: ${x.gone.map(w => esc(shortName(w))).join(", ")} ${ar ? "خارج الدوام" : "off"}`).join(" · ")}</small></span><span class="chip bad">${ar ? "افتح" : "Open"}</span></button>`; });
   return h; }
 
 /* ===================== new version check: the page tells you when an update is ready ===================== */
-const BUILD = "14 Dec 11:40"; let NEWVER = false;
+const BUILD = "14 Dec 14:47"; let NEWVER = false;
 async function verCheck() { if (NEWVER || !/^https?:/.test(location.protocol)) return; try { const r = await fetch("version.txt?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return; const v = (await r.text()).trim(); if (v && v !== BUILD) { NEWVER = true; if (ME) render(); } } catch (e) {} }
 const verReload = () => location.replace(location.pathname + "?v=" + Date.now() + location.hash);
 const verBar = () => (NEWVER ? `<button class="banner" id="verGo" style="width:100%;text-align:start;font-weight:700;background:var(--ok-soft);color:var(--ok);border-color:var(--ok)">${LANG === "ar" ? "يوجد تحديث جديد. اضغط هنا للتحديث." : "A new version is ready. Tap here to update."}</button>` : "");
