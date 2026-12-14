@@ -557,7 +557,7 @@ const tryonCfg = () => { const c = S.cfg || {}, t = c.tryonV === 2 && c.tryon ? 
 const tryonChecked = d => (d.checkedBy ? nameId(d.checkedBy) : [...new Set(["z1", "z2"].map(z => d["by_" + z]).filter(Boolean))].map(id => shortName(id)).join(" / "));
 function tryonFields() {                     // one question per try-on model
   const t = tryonCfg(); const out = [];
-  ["z1", "z2"].forEach(z => (t[z] || []).forEach((it, i) => { if (it && it.item) out.push({ k: `${z}_${i}`, g: z, t: "num", q: q(`${it.item}: how many pairs are on the floor?`, `${it.item}: كم زوجاً موجود في الصالة؟`), hint: it.sys !== "" && it.sys != null ? (() => { const m = typeof tryModels === "function" ? tryModels()[it.item] : null, a = m && m.M ? m.M.z.length : 0, b = m && m.W ? m.W.z.length : 0; return m ? q(`System quantity: ${it.sys} (men ${a}, women ${b})`, `كمية النظام: ${it.sys} (رجالي ${a}، نسائي ${b})`) : q(`System quantity: ${it.sys}`, `كمية النظام: ${it.sys}`); })() : null }); }));
+  ["z1", "z2"].forEach(z => (t[z] || []).forEach((it, i) => { if (it && it.item) out.push(typeof tryModels === "function" && tryModels()[it.item] ? { k: `${z}_${i}`, g: z, t: "tryset", model: it.item, q: q(`${it.item}: check each try-on pair`, `${it.item}: افحص كل زوج تجربة`) } : { k: `${z}_${i}`, g: z, t: "num", q: q(`${it.item}: how many pairs are on the floor?`, `${it.item}: كم زوجاً موجود في الصالة؟`), hint: it.sys !== "" && it.sys != null ? (() => { const m = typeof tryModels === "function" ? tryModels()[it.item] : null, a = m && m.M ? m.M.z.length : 0, b = m && m.W ? m.W.z.length : 0; return m ? q(`System quantity: ${it.sys} (men ${a}, women ${b})`, `كمية النظام: ${it.sys} (رجالي ${a}، نسائي ${b})`) : q(`System quantity: ${it.sys}`, `كمية النظام: ${it.sys}`); })() : null }); }));
   out.push({ k: "checkedBy", t: "staff", q: q("Closing checked by", "تم الفحص عند الإغلاق بواسطة"), def: "me" });
   return out;
 }
@@ -987,6 +987,7 @@ function renderField() {
     const rows = val || [];
     body += `<div class="list">${rows.map((r, i) => { const st = fd.rowState ? fd.rowState(r) : ""; return `<button class="row" data-row="${i}" style="text-align:start;background:none;border-left:0;border-right:0;border-bottom:0;width:100%"><span class="chip num">${i + 1}</span><span class="grow">${esc(fd.rowTitle ? fd.rowTitle(r) || "—" : "—")}</span>${st === "ok" ? '<span class="chip ok">✓</span>' : st === "bad" ? `<span class="chip bad">${LANG === "ar" ? "فرق" : "differs"}</span>` : (fd.rowState ? `<span class="chip warn">${T("count")}?</span>` : "")}${ICON.chev}</button>`; }).join("") || `<div class="muted">${T("nothingYet")}</div>`}</div>
       <div class="row">${rows.length < fd.max ? `<button class="btn soft grow" id="wzAdd">+ ${T("addItem")}</button>` : ""}${fd.paste ? `<button class="btn alt grow" id="wzPaste">${T("pasteList")}</button>` : ""}</div><p class="muted small num">${rows.length} / ${fd.max}</p>`;
+  } else if (fd.t === "tryset") { body += trysetHtml(fd);
   } else {
     body += inputHtml(fd, val ?? "");
     if (fd.sug) { const seen = new Set(), sug = []; recsOf(f.id).reverse().forEach(r => { const v = String((r.data && r.data[fd.k]) || "").trim(); if (v && !seen.has(v.toLowerCase()) && sug.length < 5) { seen.add(v.toLowerCase()); sug.push(v); } });
@@ -994,6 +995,7 @@ function renderField() {
     if (fd.t === "long" || fd.t === "text") body += `<p class="muted small">🎤 ${T("voiceTip")}</p>`;
   }
   const el = wizShell(L(f.title) + (W.group ? " · " + groupLabel(f.id, W.group) : W.final ? " · " + finalLabel(f) : ""), W.i / n, body, `<button class="btn alt" id="wzBack" ${W.i === 0 ? "disabled" : ""}>${T("back")}</button><button class="btn" id="wzNext">${W.i === n - 1 ? T("finish") : (fd.opt && (val === "" || val == null || (Array.isArray(val) && !val.length)) ? T("skip") : T("next"))}</button>`);
+  if (fd.t === "tryset") trysetHooks(el, fd);
   const inp = $(`#wz_${fd.k}`, el);
   if (inp) { inp.oninput = () => { W.data[fd.k] = inp.value; const nb = $("#wzNext", el); if (W.i < n - 1) nb.textContent = fd.opt && !inp.value ? T("skip") : T("next"); }; if (fd.t !== "time" && fd.t !== "date") setTimeout(() => { try { inp.focus(); const l = inp.value.length; inp.setSelectionRange && inp.type !== "time" && inp.setSelectionRange(l, l); } catch (e) {} }, 60);
     if (fd.t !== "long") inp.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("#wzNext", el).click(); } }; }
@@ -1040,7 +1042,7 @@ function finishForm() {
   const f = W.f, d = W.data;
   W.fields.forEach(fd => { if (fd.remember && d[fd.k]) { try { localStorage.setItem(rememberKey(f.id, fd.k), d[fd.k]); } catch (e) {} } });
   const rec = W.existing ? Object.assign({}, W.existing, { data: d, editedBy: ME, editedAt: Date.now() }) : { form: f.id, date: W.date, at: Date.now(), by: ME, data: d };
-  if (f.zones) { const part = {}; W.fields.forEach(fd => { if (d[fd.k] !== "" && d[fd.k] != null) part[fd.k] = d[fd.k]; }); if (W.group) part["by_" + W.group] = ME;      /* who counted this wall: printed as "Closing Checked By" */
+  if (f.zones) { const part = {}; W.fields.forEach(fd => { if (d[fd.k] !== "" && d[fd.k] != null) { part[fd.k] = d[fd.k]; if (fd.t === "tryset") { part[fd.k + "_ck"] = d[fd.k + "_ck"] || {}; part[fd.k + "_miss"] = d[fd.k + "_miss"] || ""; } } }); if (W.group) part["by_" + W.group] = ME;      /* who counted this wall: printed as "Closing Checked By" */
     Data.patchRec(W.recId, { form: f.id, date: W.date, at: Date.now(), by: ME, data: {} }, { data: part }); }
   else Data.saveRec(W.recId, rec);
   toast(T("saved"));
@@ -2955,7 +2957,8 @@ VIEWS.magic = (me, mgr) => {
   if (p) h += `<div class="card stack"><h3>${ar ? "الملف جاهز" : "The file is ready"}</h3><p><b class="num">${p.pairs}</b> ${ar ? "زوج تجربة" : "try-on pairs"} · <b class="num">${new Set(p.styles.map(s => s.n)).size}</b> ${ar ? "موديل" : "models"}</p><p class="small muted">${ar ? "سيستبدل القائمة الحالية ويحدّث كميات النظام في جرد أحذية التجربة اليومي." : "This replaces the list here and updates the system quantities in the daily Try ON count."}</p><div class="row"><button class="btn alt grow" id="tpNo">${T("cancel")}</button><button class="btn grow" id="tpGo">${ar ? "حفظ القائمة" : "Save the list"}</button></div></div>`;
   else if (pairs) h += `<div class="kpis" style="grid-template-columns:1fr 1fr"><div class="kpi"><b class="num">${pairs}</b><span>${ar ? "زوج تجربة" : "try-on pairs"}</span></div><div class="kpi"><b class="num">${Object.keys(models).length}</b><span>${ar ? "موديل" : "models"}</span></div></div>`;
   else h += `<div class="card muted">${mgr ? (ar ? "ارفع ملف أحذية التجربة لتظهر القائمة هنا." : "Upload the try-on file and the list shows here.") : (ar ? "لم تُحمّل قائمة أحذية التجربة بعد." : "The try-on list has not been loaded yet.")}</div>`;
-  if (pairs && !p) { [["z1", ar ? "الجدار 1" : "Wall 1"], ["z2", ar ? "الجدار 2" : "Wall 2"]].forEach(([z, lab]) => { const its = (walls[z] || []).filter(i => models[i.item]); if (its.length) h += `<section class="hgrp"><div class="hlab">${lab} · <span class="num">${its.reduce((a, i) => a + models[i.item].tot, 0)}</span></div><div class="stack">${its.map(i => card(i.item, z)).join("")}</div></section>`; });
+  if (pairs && !p) { const lm = tryLastMissing(); if (lm) h += `<div class="card stack" style="${lm.out.length ? "border-inline-start:4px solid var(--bad)" : "border-inline-start:4px solid var(--ok)"}"><div class="row"><b class="grow">${ar ? "آخر جرد" : "Last count"} · ${fmtD(lm.date)}</b><span class="chip ${lm.out.length ? "bad" : "ok"} num">${lm.out.length ? lm.out.reduce((a, x) => a + x.m.split(", ").length, 0) + (ar ? " ناقص" : " missing") : (ar ? "لا نواقص" : "nothing missing")}</span></div>${lm.out.map(x => `<div class="row small" style="align-items:flex-start;gap:8px"><span class="grow">${esc(x.n)}</span><span class="num" style="color:var(--bad);text-align:end">${esc(x.m)}</span></div>`).join("")}</div>`;
+    [["z1", ar ? "الجدار 1" : "Wall 1"], ["z2", ar ? "الجدار 2" : "Wall 2"]].forEach(([z, lab]) => { const its = (walls[z] || []).filter(i => models[i.item]); if (its.length) h += `<section class="hgrp"><div class="hlab">${lab} · <span class="num">${its.reduce((a, i) => a + models[i.item].tot, 0)}</span></div><div class="stack">${its.map(i => card(i.item, z)).join("")}</div></section>`; });
     if (rest.length) h += `<section class="hgrp"><div class="hlab">${ar ? "غير موزّع على جدار" : "Not on a wall yet"}</div><div class="stack">${rest.map(n => card(n, "")).join("")}</div></section>`;
     h += `<p class="small muted">${ar ? "المقاس المشطوب لا يوجد له زوج تجربة." : "A crossed-out size has no try-on pair."}${t.at ? ` ${ar ? "آخر تحديث" : "List loaded"} ${fmtD(new Date(t.at - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10))}.` : ""}</p>`; }
   if (mgr && !p) h += `<label class="btn alt" style="cursor:pointer">${pairs ? (ar ? "رفع قائمة جديدة (Excel)" : "Upload a new list (Excel)") : (ar ? "رفع ملف أحذية التجربة (Excel)" : "Upload the try-on file (Excel)")}<input type="file" id="tpFile" accept=".xlsx,.xls,.csv" hidden></label>`;
@@ -2971,6 +2974,22 @@ HOOKS.magic = app => {
     if ((w[to] || []).length >= TRY_CAP[to]) { toast(ar ? "هذا الجدار ممتلئ" : "That wall is full"); return; }
     const o = { z1: (w.z1 || []).filter(i => i.item !== n), z2: (w.z2 || []).filter(i => i.item !== n) }; o[to] = o[to].concat({ fam: to === "z1" ? "Wall 1" : "Wall 2", item: n, sys: String(m ? m.tot : "") }); const y = window.scrollY; Data.saveCfg({ tryonV: 2, tryon: o }); render(); window.scrollTo(0, y); });
 };
+/* ---- the daily Try ON count: every try-on pair of a model is checked one by one ----
+   Tap a size once when the pair is there, twice when it is missing. The count for the model is worked out from the ticks. */
+const trySizes = model => { const m = tryModels()[model] || {}; return ["M", "W"].filter(g => m[g]).map(g => ({ g, z: m[g].z })); };
+function trysetState(fd) { const ck = W.data[fd.k + "_ck"] || {}, all = []; trySizes(fd.model).forEach(s => s.z.forEach(z => all.push(s.g + z))); const here = all.filter(k => ck[k] === 1).length, miss = all.filter(k => ck[k] === 0); return { ck, all, here, miss, done: here + miss.length === all.length }; }
+function trysetSync(fd) { const st = trysetState(fd); W.data[fd.k + "_ck"] = st.ck; W.data[fd.k] = st.done ? String(st.here) : ""; W.data[fd.k + "_miss"] = st.miss.map(k => (k[0] === "M" ? "Men " : "Women ") + k.slice(1)).join(", "); }
+function trysetHtml(fd) { const ar = LANG === "ar", st = trysetState(fd), left = st.all.length - st.here - st.miss.length;
+  const btn = (g, z) => { const v = st.ck[g + z]; return `<button data-ts="${g}${esc(z)}" class="num" style="min-height:58px;border-radius:12px;font-size:1.15rem;font-weight:700;border:2px solid ${v === 1 ? "var(--ok)" : v === 0 ? "var(--bad)" : "var(--line)"};background:${v === 1 ? "var(--ok-soft)" : v === 0 ? "var(--bad-soft)" : "var(--surface)"};color:${v === 1 ? "var(--ok)" : v === 0 ? "var(--bad)" : "var(--ink)"}">${esc(z)}<div style="font-size:.7rem;font-weight:600;line-height:1">${v === 1 ? "✓" : v === 0 ? (ar ? "ناقص" : "missing") : "&nbsp;"}</div></button>`; };
+  return `<p class="hint">${ar ? "اضغط المقاس مرة إذا كان الزوج موجوداً، ومرتين إذا كان ناقصاً." : "Tap a size once if the pair is there, twice if it is missing."}</p>
+    ${trySizes(fd.model).map(s => `<div class="stack" style="gap:8px"><b>${s.g === "M" ? (ar ? "رجالي" : "Men") : (ar ? "نسائي" : "Women")} <span class="muted num">· ${s.z.length}</span></b><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">${s.z.map(z => btn(s.g, z)).join("")}</div></div>`).join("")}
+    <div class="row" style="gap:8px;flex-wrap:wrap"><span class="chip ok num">${st.here} ${ar ? "موجود" : "here"}</span>${st.miss.length ? `<span class="chip bad num">${st.miss.length} ${ar ? "ناقص" : "missing"}</span>` : ""}${left ? `<span class="chip num">${left} ${ar ? "لم يُفحص" : "not checked"}</span>` : ""}<span class="grow"></span>${left ? `<button class="btn sm alt" id="tsAll">${ar ? "الباقي موجود" : "The rest are here"}</button>` : ""}</div>`; }
+function trysetHooks(el, fd) { const keep = fn => { const sc = el.querySelector(".body"), y = sc ? sc.scrollTop : 0, wy = window.scrollY; fn(); trysetSync(fd); renderWiz(); const s2 = document.querySelector(".wiz .body"); if (s2) s2.scrollTop = y; window.scrollTo(0, wy); };
+  el.querySelectorAll("[data-ts]").forEach(b => b.onclick = () => keep(() => { const ck = (W.data[fd.k + "_ck"] = Object.assign({}, W.data[fd.k + "_ck"])), k = b.dataset.ts; ck[k] = ck[k] === 1 ? 0 : 1; }));
+  const all = $("#tsAll", el); if (all) all.onclick = () => keep(() => { const ck = (W.data[fd.k + "_ck"] = Object.assign({}, W.data[fd.k + "_ck"])); trySizes(fd.model).forEach(s => s.z.forEach(z => { if (ck[s.g + z] == null) ck[s.g + z] = 1; })); }); }
+/* the pairs marked missing in the latest count, for the Magic wall page */
+function tryLastMissing() { const rs = recsOf("tryon").filter(r => r.data && Object.keys(r.data).some(k => /_ck$/.test(k))).sort((a, b) => (a.date < b.date ? 1 : -1)); if (!rs.length) return null; const r = rs[0], w = tryonCfg(), out = [];
+  ["z1", "z2"].forEach(z => (w[z] || []).forEach((it, i) => { const m = r.data[`${z}_${i}_miss`]; if (it && it.item && m) out.push({ n: it.item, m }); })); return { date: r.date, out, checked: Object.keys(r.data).filter(k => /_ck$/.test(k)).length }; }
 
 /* ===================== refund log from one photo of the refund receipt =====================
    The receipt is read as text. The date, time, document number, item code, quantity, amount and payment type go into the form,
@@ -3488,13 +3507,13 @@ VIEWS.forms = (me, mgr) => {
   return `<h1>${ar ? "النماذج" : "Forms"}</h1>${grp(ar ? "عند حدوثه" : "When it happens", by("event"))}${grp(ar ? "كل يوم" : "Every day", by("daily"))}${grp(ar ? "كل أسبوع" : "Every week", by("weekly"))}${grp(ar ? "أقل من ذلك" : "Less often", ids.filter(id => !["event", "daily", "weekly"].includes(cfgForm(id).freq || "daily")))}`;
 };
 /* what needs attention today: shown on the home page only when there is something to do */
-function homeAlerts(me) { const lead = iAmLead(); let h = "";
+function homeAlerts(me) { const lead = iAmLead(); let h = ""; if (typeof tryReady === "function") tryReady();
   h += safely(() => { msWatch(); return msList().some(x => !x.posAt && (lead || x.by === ME)) ? msaleCard(me) : ""; });
   h += safely(() => { hrWatch(); return lead && (lvList().some(x => x.st !== "ok" && x.st !== "no") || compSuggest().length) ? leaveCard(me) : ""; });
   return h; }
 
 /* ===================== new version check: the page tells you when an update is ready ===================== */
-const BUILD = "14 Dec 10:11"; let NEWVER = false;
+const BUILD = "14 Dec 10:19"; let NEWVER = false;
 async function verCheck() { if (NEWVER || !/^https?:/.test(location.protocol)) return; try { const r = await fetch("version.txt?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return; const v = (await r.text()).trim(); if (v && v !== BUILD) { NEWVER = true; if (ME) render(); } } catch (e) {} }
 const verReload = () => location.replace(location.pathname + "?v=" + Date.now() + location.hash);
 const verBar = () => (NEWVER ? `<button class="banner" id="verGo" style="width:100%;text-align:start;font-weight:700;background:var(--ok-soft);color:var(--ok);border-color:var(--ok)">${LANG === "ar" ? "يوجد تحديث جديد. اضغط هنا للتحديث." : "A new version is ready. Tap here to update."}</button>` : "");
