@@ -2697,7 +2697,7 @@ VIEWS.salesup = (me, mgr) => {
   if (SF) { const ds = Object.keys(SF.days).sort();
     h += `<div class="card stack"><b>${ar ? "ما وُجد في الملف" : "What the file holds"}</b><div class="scroll"><table class="t num"><tr><th>${ar ? "اليوم" : "Day"}</th><th style="text-align:end">${ar ? "فواتير" : "Receipts"}</th><th style="text-align:end">${ar ? "قطع" : "Units"}</th><th style="text-align:end">${ar ? "المبيعات" : "Sales SAR"}</th><th style="text-align:end">${ar ? "التقرير اليومي" : "Daily report"}</th></tr>${ds.map(x => dayRow(x, SF.days[x])).join("")}</table></div>
       <p class="small muted">${ar ? "العمود الأخير: ✓ يعني مطابق لتقرير المبيعات اليومي. الرقم الأحمر هو ما في التقرير." : "Last column: ✓ means it matches the Daily Sales Report. A red number is what the report has instead."}</p>
-      ${!SF.days[yd] ? `<div class="banner">${ar ? "الملف لا يحتوي على يوم أمس" : "The file has no rows for yesterday"} (${fmtD(yd)}).</div>` : ""}
+      ${!SF.days[yd] ? `<p class="small muted">${ar ? "هذا الملف ليوم" : "This file is for"} <b>${ds.map(fmtD).join(", ")}</b>. ${ar ? "سيُحفظ في ذلك اليوم. ترتيب الرفع لا يهم." : "It will be saved to that day. The order you upload days in does not matter."}</p>` : ""}
       ${SF.other ? `<p class="small muted">${SF.other} ${ar ? "سطر لمتاجر أخرى تم تجاهلها." : "lines belong to other stores and were left out."}</p>` : ""}
       ${SF.undated ? `<p class="small muted">${ar ? "الملف بلا تاريخ، فاعتُبر ليوم" : "The file has no date inside, so it was taken as"} <b>${fmtD(Object.keys(SF.days)[0])}</b>. ${ar ? "غيّر اليوم في الأعلى وأعد اختيار الملف إن كان خطأ." : "If that is wrong, change the day above and choose the file again."}</p>` : ""}
       ${SF.unknown ? `<div class="banner">${SF.unknown} ${ar ? "سطر بكود غير موجود في قائمة الأصناف. حدّث القائمة." : "line(s) have an item code that is not in the item list. Upload a newer item availability file."}</div>` : ""}
@@ -2705,6 +2705,7 @@ VIEWS.salesup = (me, mgr) => {
       ${SF.hasItems ? "" : `<div class="banner">${ar ? "هذا الملف بلا أكواد أصناف، فلا يغذي الجرد العشوائي. ارفع أيضاً ملف الأصناف المباعة." : "This file has no item codes, so it cannot feed the random stock check. Upload the Sales Report with item lines instead."}</div>`}
       <label class="row"><input type="checkbox" id="sfFill" checked style="width:22px;height:22px"><span class="grow small">${ar ? "املأ تقارير المبيعات اليومية الفارغة من هذا الملف" : "Fill empty Daily Sales Reports from this file"}</span></label>
       <button class="btn" id="sfSave">${ar ? "حفظ" : "Save"}</button></div>`; }
+  h += `<div class="sec"><h2>${ar ? "آخر 7 أيام" : "Last 7 days"}</h2><span class="muted small">${ar ? "ما هو محفوظ" : "what is saved"}</span></div><div class="card" style="padding:4px 10px" id="sfWeek"><table class="t num">${Array.from({ length: 7 }, (_, i) => { const x = addDays(td, -1 - i), d = salesDay(x); return `<tr><td>${fmtD(x)}</td><td style="text-align:end">${d ? `<b>${money(d.sales)}</b>` : ""}</td><td style="text-align:end;font-weight:700;color:var(--${d ? "ok" : "bad"})">${d ? "✓" : (ar ? "ناقص" : "missing")}</td></tr>`; }).join("")}</table></div>`;
   h += `<div class="sec"><h2>${ar ? "مبيعات كل بائع أمس" : "Sales per person, yesterday"}</h2><span class="num">${fmtD(yd)}</span></div><div class="card" style="padding:4px 10px">${pTable(ppl([ydD]))}</div>
     <div class="sec"><h2>${ar ? "مبيعات كل بائع هذا الشهر" : "Sales per person, this month"}</h2><span class="num">${monthDays.length} ${ar ? "يوم" : "days"}</span></div><div class="card" style="padding:4px 10px">${pTable(ppl(monthDays))}</div>`;
   const tm = (list, n) => { const t = topModels(list); return t.length ? `<table class="t num"><tr><th>#</th><th>${ar ? "الموديل" : "Model"}</th><th style="text-align:end">${ar ? "قطع" : "Units"}</th><th style="text-align:end">${ar ? "المبيعات" : "Sales SAR"}</th></tr>${t.slice(0, n).map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.n)} <span class="muted small">${ar ? GEN_AR[x.g] || x.g : x.g}</span></td><td style="text-align:end"><b>${x.q}</b></td><td style="text-align:end">${money(x.a)}</td></tr>`).join("")}</table>${t.length > n ? `<p class="small muted">+ ${t.length - n} ${ar ? "موديل آخر" : "more models"}</p>` : ""}` : `<p class="muted small">${ar ? "لا توجد بيانات أصناف بعد." : "No item data yet."}</p>`; };
@@ -2740,7 +2741,7 @@ HOOKS.salesup = app => {
     const old = S.recs.get("salesup_" + td); Data.saveRec("salesup_" + td, { form: "salesup", date: td, at: Date.now(), by: ME, data: { forDate: addDays(td, -1), days: Object.assign({}, old && old.data.days, days) } });
     if (fill) Object.entries(SF.days).forEach(([d, v]) => { const r = dsrRec(d); if (v.inv == null || d < closeCfg().openDate || (r && num(r.data.sales) !== null)) return; Data.patchRec("dsr_" + d, { form: "dsr", date: d, at: Date.now(), by: ME, data: {} }, { data: { sales: String(v.sales), inv: String(v.inv), units: String(v.units), refunds: v.refunds ? String(v.refunds) : "" } }); });
     if (SF.names && Object.keys(SF.names).length) Data.saveCfg({ itemNames: SF.names });      // remember the clean model names for later files that come without the stock sheet
-    SF = null; toast(T("saved")); render(); };
+    const got = Object.keys(SF.days).sort().map(fmtD).join(", "); SF = null; toast((LANG === "ar" ? "تم حفظ: " : "Saved: ") + got); render(); };
 };
 
 /* ===================== receiving a delivery: a file of barcodes and quantities is added to the live stock =====================
@@ -3551,7 +3552,7 @@ function homeAlerts(me) { const lead = iAmLead(); let h = ""; if (typeof tryRead
   return h; }
 
 /* ===================== new version check: the page tells you when an update is ready ===================== */
-const BUILD = "16 Dec 13:19"; let NEWVER = false;
+const BUILD = "19 Dec 17:39"; let NEWVER = false;
 async function verCheck() { if (NEWVER || !/^https?:/.test(location.protocol)) return; try { const r = await fetch("version.txt?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return; const v = (await r.text()).trim(); if (v && v !== BUILD) { NEWVER = true; if (ME) render(); } } catch (e) {} }
 const verReload = () => location.replace(location.pathname + "?v=" + Date.now() + location.hash);
 const verBar = () => (NEWVER ? `<button class="banner" id="verGo" style="width:100%;text-align:start;font-weight:700;background:var(--ok-soft);color:var(--ok);border-color:var(--ok)">${LANG === "ar" ? "يوجد تحديث جديد. اضغط هنا للتحديث." : "A new version is ready. Tap here to update."}</button>` : "");
