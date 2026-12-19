@@ -3187,6 +3187,9 @@ function salesPeople(from, to, d, ar) {
   let h = "";
   if (lead) h += `<div class="sec"><h2>${ar ? "الفريق" : "The team"}</h2><span class="small">${ar ? "مرتّب حسب المبيعات" : "ranked by sales"}</span></div><div class="stack">${rows.map(card).join("") || `<div class="card muted">${ar ? "لا بيانات بعد." : "Nothing yet."}</div>`}</div>`;
   else h += `<div class="sec"><h2>${ar ? "أرقامي" : "My numbers"}</h2>${myPos ? `<span class="small">${ar ? `الترتيب ${myPos} من ${rank.length}` : `number ${myPos} of ${rank.length} by sales`}</span>` : ""}</div><div class="stack">${mine ? card(mine) : `<div class="card muted">${ar ? "لا بيانات لك في هذه الفترة." : "Nothing for you in this period yet."}</div>`}</div>`;
+  /* everyone sees the sales leaderboard; lateness, absence and tasks of other people stay with the leads */
+  if (!lead) { const top = rows.filter(o => o.r), mx = Math.max(1, ...top.map(o => o.s));
+    h += `<div class="sec"><h2>${ar ? "ترتيب المبيعات" : "Sales leaderboard"}</h2><span class="small">${ar ? "الفريق كله" : "the whole team"}</span></div><div class="card stack" id="sdBoard">${top.map((o, i) => `<div><div class="row" style="gap:8px"><span class="muted num" style="width:20px">${i + 1}</span><b class="grow" ${o.k === ME ? 'style="color:var(--accent)"' : ""}>${esc(nm(o.k))}${o.k === ME ? (ar ? " (أنا)" : " (me)") : ""}</b><b class="num">${money(Math.round(o.s))}</b></div><div class="bar" style="margin-top:6px"><i style="width:${Math.max(2, Math.round(o.s / mx * 100))}%"></i></div><div class="small muted num" style="margin-top:4px">${o.r} ${ar ? "فاتورة" : "receipts"} · ${o.u} ${ar ? "قطعة" : "units"} · ${ar ? "متوسط الفاتورة" : "ATV"} ${money(Math.round(o.s / o.r))}</div></div>`).join("") || `<span class="muted">${ar ? "لا بيانات بعد." : "Nothing yet."}</span>`}</div>`; }
   return h + `<p class="small muted">${ar ? "هدف اليوم يُقسم بالتساوي على فريق المبيعات في الجدول ومن باع في ذلك اليوم. يُحسب اليوم محققاً إذا بلغت مبيعات الموظف حصته. التأخير والغياب من سجل الحضور في صفحة الجدول." : "The day's target is shared equally between the sales team on the rota and anyone else who sold that day. A day counts as reached when the person's sales meet that share. Late and absent come from the attendance marks on the Rota page. A small task left open after its deadline counts against the person who had it on the last day."}</p>`;
 }
 function notMovingBlock(G, ar) {
@@ -3552,7 +3555,7 @@ function homeAlerts(me) { const lead = iAmLead(); let h = ""; if (typeof tryRead
   return h; }
 
 /* ===================== new version check: the page tells you when an update is ready ===================== */
-const BUILD = "19 Dec 17:39"; let NEWVER = false;
+const BUILD = "19 Dec 22:36"; let NEWVER = false;
 async function verCheck() { if (NEWVER || !/^https?:/.test(location.protocol)) return; try { const r = await fetch("version.txt?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return; const v = (await r.text()).trim(); if (v && v !== BUILD) { NEWVER = true; if (ME) render(); } } catch (e) {} }
 const verReload = () => location.replace(location.pathname + "?v=" + Date.now() + location.hash);
 const verBar = () => (NEWVER ? `<button class="banner" id="verGo" style="width:100%;text-align:start;font-weight:700;background:var(--ok-soft);color:var(--ok);border-color:var(--ok)">${LANG === "ar" ? "يوجد تحديث جديد. اضغط هنا للتحديث." : "A new version is ready. Tap here to update."}</button>` : "");
