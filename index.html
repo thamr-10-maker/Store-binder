@@ -801,7 +801,7 @@ function runId(id, date) {                  // the record a scheduled form write
   return null;
 }
 const planOf = date => S.plans[date] || {};
-const shiftOf = (date, sid) => { const r = S.rotas[weekStart(date)]; return (r && r.cells && r.cells[sid] && r.cells[sid][parseD(date).getDay()]) || ""; };
+const shiftOf = (date, sid) => { const r = rotaDoc(weekStart(date)); return (r && r.cells && r.cells[sid] && r.cells[sid][parseD(date).getDay()]) || ""; };
 const isOff = (date, sid) => { const o = planOf(date).off; if (o && sid in o) return !!o[sid]; return shiftOf(date, sid) === "OFF"; };
 const isSplit = (id, date) => { const p = planOf(date); if (p.split && id in p.split) return !!p.split[id]; return !!cfgForm(id).split; };
 function defaultWho(id, date) {
@@ -1377,11 +1377,30 @@ HOOKS.more = app => {
 
 /* ===================== weekly rota (Sunday to Saturday, AM / PM) ===================== */
 const ROTA_IMPORT_MSG = { text: "", bad: false };
-const rotaDoc = ws => S.rotas[ws] || { ws, cells: {} };
+/* What a week really is:
+   1. its own saved rota, if anyone has set one;
+   2. otherwise the nearest earlier week that has one (so every new week starts as a copy of the week before, and follows it until somebody changes it);
+   3. with approved leave laid on top: a day of leave shows as leave and counts as a day off everywhere in the app. */
+const rotaHas = d => !!(d && d.cells && Object.values(d.cells).some(r => r && Object.values(r).some(Boolean)));
+const rotaKnown = ws => rotaHas(rotaRaw(ws));
+function rotaRaw(ws) { const own = S.rotas[ws]; if (rotaHas(own)) return own;
+  let w = ws; for (let k = 0; k < 26; k++) { w = addDays(w, -7); const p = S.rotas[w]; if (rotaHas(p)) return { ws, cells: p.cells, t: p.t || {}, keys: p.keys || {}, inh: w }; }
+  return own || { ws, cells: {} }; }
+const ROTA_EFF = {};
+function rotaDoc(ws) { if (typeof hrWatch === "function") hrWatch();
+  const raw = rotaRaw(ws), hr = S.hr && S.hr.leave, c = ROTA_EFF[ws]; if (c && c.own === S.rotas[ws] && c.src === raw.cells && c.hr === hr) return c.out;
+  const end = addDays(ws, 6), lv = {}, wait = {}; let cells = raw.cells || {}, t = raw.t || {}, cp = false;
+  Object.values(hr || {}).forEach(x => { if (x.st === "no" || x.from > end || x.to < ws) return;
+    for (let i = 0; i < 7; i++) { const d = addDays(ws, i); if (d < x.from || d > x.to) continue;
+      if (x.st !== "ok") { (wait[x.who] = wait[x.who] || {})[i] = x.type; continue; }
+      if (!cp) { cells = clone(cells); t = clone(t); cp = true; }
+      (lv[x.who] = lv[x.who] || {})[i] = x.type; (cells[x.who] = cells[x.who] || {})[i] = "OFF"; if (t[x.who]) delete t[x.who][i]; } });
+  const out = Object.assign({}, raw, { ws, cells, t, lv, wait }); ROTA_EFF[ws] = { own: S.rotas[ws], src: raw.cells, hr, out }; return out; }
+const rotaLv = (doc, sid, i) => (doc.lv && doc.lv[sid] && doc.lv[sid][i]) || "";
 const rotaCell = (doc, sid, i) => (doc.cells && doc.cells[sid] && doc.cells[sid][i]) || "";
 function rotaCounts(doc, people) {
-  const day = Array.from({ length: 7 }, () => ({ AM: 0, PM: 0, OFF: 0 })), per = {};
-  people.forEach(s => { per[s.id] = { AM: 0, PM: 0, OFF: 0 }; for (let i = 0; i < 7; i++) { const v = rotaCell(doc, s.id, i); if (v) { day[i][v]++; per[s.id][v]++; } } });
+  const day = Array.from({ length: 7 }, () => ({ AM: 0, PM: 0, OFF: 0, LV: 0 })), per = {};
+  people.forEach(s => { per[s.id] = { AM: 0, PM: 0, OFF: 0, LV: 0 }; for (let i = 0; i < 7; i++) { const v = rotaLv(doc, s.id, i) ? "LV" : rotaCell(doc, s.id, i); if (v) { day[i][v]++; per[s.id][v]++; } } });
   return { day, per };
 }
 VIEWS.rota = (me, mgr) => {
@@ -1391,26 +1410,30 @@ VIEWS.rota = (me, mgr) => {
   const cellStyle = v => v === "AM" ? "background:var(--surface2);color:var(--ink)" : v === "PM" ? "background:var(--surface);color:var(--ink)" : v === "OFF" ? "background:var(--surface2);color:var(--muted)" : "background:var(--surface);color:var(--muted)";
   return `<div class="sec"><h1>${ar ? "جدول الدوام الأسبوعي" : "Weekly rota"}</h1></div>
     <div class="row"><button class="btn sm alt" id="rtPrev">←</button><b class="grow num" style="text-align:center">${fmtD(ws)} → ${fmtD(addDays(ws, 6))}</b><button class="btn sm alt" id="rtNext">→</button></div>
-    ${mgr ? `<p class="muted small">${ar ? "اضغط الخانة للتبديل بين أوقات البداية، ثم إجازة، ثم فارغ." : "Tap a box to change it: the start times, then OFF, then empty."}</p><button class="btn sm ${R.rtHand ? "" : "alt"}" id="rtHand" style="align-self:flex-start">${R.rtHand ? (ar ? "وضع الكتابة يعمل: اضغط خانة واكتب الوقت" : "Typing is on: tap a box and type the time") : (ar ? "كتابة وقت آخر" : "Type another time")}</button>` : ""}
+    ${mgr ? `<p class="muted small">${ar ? "اضغط الخانة للتبديل بين أوقات البداية، ثم إجازة، ثم فارغ." : "Tap a box to change it: the start times, then OFF, then empty."}</p><button class="btn sm ${R.rtHand ? "" : "alt"}" id="rtHand" style="align-self:flex-start">${R.rtHand ? (ar ? "وضع الكتابة يعمل: اضغط خانة واكتب الوقت" : "Typing is on: tap a box and type the time") : (ar ? "كتابة وقت آخر" : "Type another time")}</button>
+      <button class="btn sm ${R.rtLv ? "" : "alt"}" id="rtLv" style="align-self:flex-start">${R.rtLv ? (ar ? "وضع الإجازات يعمل: اضغط خانة واختر النوع" : "Leave is on: tap a box and pick the type") : (ar ? "تسجيل إجازة" : "Mark a leave")}</button>
+      ${doc.inh ? `<div class="banner" id="rtInh" style="background:var(--surface2);color:var(--ink)">${ar ? `هذا الأسبوع يتبع أسبوع ${fmtD(doc.inh)} تلقائياً. أي تعديل هناك يظهر هنا. غيّر أي خانة هنا ليصبح لهذا الأسبوع جدوله الخاص.` : `This week follows the week of ${fmtD(doc.inh)} by itself. Any change made there shows here too. Change any box here and this week keeps its own rota.`}</div>` : ""}` : ""}
     <div class="scroll card" style="padding:8px"><table class="t num" style="min-width:720px;font-size:.85rem"><tr><th style="min-width:130px">${ar ? "الموظف" : "Team member"}</th>${Array.from({ length: 7 }, (_, i) => `<th style="text-align:center">${dn[i]}<br><span class="muted">${+addDays(ws, i).slice(8)}</span></th>`).join("")}<th style="text-align:center">${ar ? "افتتاح" : "Open"}</th><th style="text-align:center">${ar ? "إغلاق" : "Close"}</th></tr>
-      ${people.map(s => `<tr><td><b>${esc(s.short || s.name)}</b><div class="muted small">${esc(s.id)}</div></td>${Array.from({ length: 7 }, (_, i) => { const v = rotaCell(doc, s.id, i); const am = attMark(addDays(ws, i), s.id), lv = lvOn(addDays(ws, i), s.id)[0]; return `<td style="padding:3px"><button ${mgr ? `data-rc="${esc(s.id)}:${i}"` : "disabled"} style="width:100%;min-width:58px;min-height:44px;border:1px solid var(--line);border-radius:8px;font-weight:700;${am && am.st === "A" ? "background:var(--bad-soft);color:var(--bad)" : cellStyle(v)}">${am && am.st === "A" ? (ar ? "غائب" : "ABS") : (v === "AM" || v === "PM" ? `<span style="white-space:nowrap;font-size:.8rem">${T12(rotaT(doc, s.id, i))}</span>` : v || "·")}${am && am.st === "L" ? `<div style="font-size:.66rem;color:var(--warn)">${ar ? "تأخر" : "late"} ${am.min}′</div>` : ""}${lv ? `<div style="font-size:.62rem;color:var(--muted)">${ar ? "إجازة" : "leave"}</div>` : ""}</button></td>`; }).join("")}<td style="text-align:center"><b>${per[s.id].AM}</b></td><td style="text-align:center"><b>${per[s.id].PM}</b></td></tr>`).join("")}
+      ${people.map(s => `<tr><td><b>${esc(s.short || s.name)}</b><div class="muted small">${esc(s.id)}</div></td>${Array.from({ length: 7 }, (_, i) => { const v = rotaCell(doc, s.id, i); const am = attMark(addDays(ws, i), s.id), lv = rotaLv(doc, s.id, i), wt = doc.wait && doc.wait[s.id] && doc.wait[s.id][i]; return `<td style="padding:3px"><button ${mgr ? `data-rc="${esc(s.id)}:${i}"` : "disabled"} style="width:100%;min-width:58px;min-height:44px;border:1px solid var(--line);border-radius:8px;font-weight:700;${am && am.st === "A" ? "background:var(--bad-soft);color:var(--bad)" : lv ? "background:var(--warn-soft);color:var(--warn)" : cellStyle(v)}">${am && am.st === "A" ? (ar ? "غائب" : "ABS") : (lv ? `<span style="font-size:.78rem">${ar ? LV_SHORT_AR[lv] : LV_CODE[lv]}</span>` : v === "AM" || v === "PM" ? `<span style="white-space:nowrap;font-size:.8rem">${T12(rotaT(doc, s.id, i))}</span>` : v || "·")}${am && am.st === "L" ? `<div style="font-size:.66rem;color:var(--warn)">${ar ? "تأخر" : "late"} ${am.min}′</div>` : ""}${wt ? `<div style="font-size:.62rem;color:var(--muted)">${ar ? "طلب إجازة" : "leave asked"}</div>` : ""}</button></td>`; }).join("")}<td style="text-align:center"><b>${per[s.id].AM}</b></td><td style="text-align:center"><b>${per[s.id].PM}</b></td></tr>`).join("")}
       <tr><th>${ar ? "عدد الافتتاح" : "Opening"}</th>${day.map(d => `<td style="text-align:center"><b>${d.AM}</b></td>`).join("")}<td style="text-align:center"><b>${day.reduce((a, d) => a + d.AM, 0)}</b></td><td></td></tr>
       <tr><th>${ar ? "عدد الإغلاق" : "Closing"}</th>${day.map(d => `<td style="text-align:center"><b>${d.PM}</b></td>`).join("")}<td></td><td style="text-align:center"><b>${day.reduce((a, d) => a + d.PM, 0)}</b></td></tr>
-      <tr><th>${ar ? "إجازة" : "Off"}</th>${day.map(d => `<td style="text-align:center">${d.OFF}</td>`).join("")}<td></td><td></td></tr>
+      <tr><th>${ar ? "راحة" : "Off"}</th>${day.map(d => `<td style="text-align:center">${d.OFF}</td>`).join("")}<td></td><td></td></tr>
+      ${day.some(d => d.LV) ? `<tr><th>${ar ? "في إجازة" : "On leave"}</th>${day.map(d => `<td style="text-align:center">${d.LV || ""}</td>`).join("")}<td></td><td></td></tr>` : ""}
       <tr><th>${ar ? "مفاتيح مخرج الطوارئ" : "Fire exit keys"}</th>${Array.from({ length: 7 }, (_, i) => `<td style="padding:3px;text-align:center"><button ${mgr ? `data-rk="${i}"` : "disabled"} style="width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-size:.72rem;line-height:1.25;padding:4px 2px">${esc((doc.keys && doc.keys[i]) || "·").replace(/, /g, "<br>")}</button></td>`).join("")}<td></td><td></td></tr></table></div>
     ${iAmLead() ? attBlock(ws, people, doc, ar) : ""}
     ${mgr ? `<div class="card stack"><h3>${ar ? "أوقات البداية في الجدول" : "Start times on the rota"}</h3><p class="small muted">${ar ? "الأوقات التي تتنقل بينها عند الضغط على الخانة. افصل بينها بفاصلة. ما قبل 3 مساءً يُعدّ افتتاحاً." : "The times a box steps through when you tap it. Separate them with a comma. A start before 3 PM counts as opening."}</p><div class="field"><label for="rtWk">${ar ? "الأحد إلى الخميس والسبت" : "Sunday to Thursday, and Saturday"}</label><input class="in num" id="rtWk" value="${esc(rotaOpts(0).map(T12).join(", "))}"></div><div class="field"><label for="rtFri">${ar ? "الجمعة" : "Friday"}</label><input class="in num" id="rtFri" value="${esc(rotaOpts(5).map(T12).join(", "))}"></div></div>
     <div class="card stack"><h3>${ar ? "ساعات الدوام الكاملة" : "Full shift hours"}</h3><p class="small muted">${ar ? "لحساب نهاية الدوام والاستراحات." : "Used to work out when a shift ends, and the break slots."}</p><div class="row"><div class="field grow"><label for="rtAm">${ar ? "الافتتاح" : "Opening"}</label><input class="in num" id="rtAm" value="${esc(shifts().am)}"></div><div class="field grow"><label for="rtPm">${ar ? "الإغلاق" : "Closing"}</label><input class="in num" id="rtPm" value="${esc(shifts().pm)}"></div></div><div class="row"><div class="field grow"><label for="rtFriAm">${ar ? "افتتاح الجمعة" : "Friday opening"}</label><input class="in num" id="rtFriAm" value="${esc(shifts().friAm)}"></div><div class="field grow"><label for="rtFriPm">${ar ? "إغلاق الجمعة" : "Friday closing"}</label><input class="in num" id="rtFriPm" value="${esc(shifts().friPm)}"></div></div></div>
     <div class="card stack"><h3>${ar ? "رفع جدول الإكسل" : "Upload the Excel rota"}</h3><p class="small muted">${ar ? "ارفع نموذج الجدول الأسبوعي. يقرأ التطبيق الأسبوع والأرقام الوظيفية والورديات." : "Upload the Weekly Rota form. The app reads the week, the employee numbers and the shifts."}</p>${fileBtn("rtFile", ar ? "اختيار الملف" : "Choose the file")}<p class="small" id="rtMsg" style="color:var(--${ROTA_IMPORT_MSG.bad ? "bad" : "ok"})">${esc(ROTA_IMPORT_MSG.text)}</p></div>
-    <div class="row"><button class="btn alt grow" id="rtCopy">${ar ? "نسخ الأسبوع السابق" : "Copy last week"}</button><button class="btn alt" id="rtClear">${ar ? "مسح" : "Clear"}</button></div>` : ""}
+    ${doc.inh ? "" : `<button class="btn alt" id="rtClear">${ar ? "ارجع إلى نسخة الأسبوع السابق" : "Go back to following last week"}</button>`}` : ""}
+    <p class="small muted">${ar ? "الإجازات: " : "Leave: "}${Object.keys(LV_CODE).map(k => `<b>${ar ? LV_SHORT_AR[k] : LV_CODE[k]}</b> ${LV_TYPES[k][ar ? 1 : 0]}`).join(" · ")}</p>
     <button class="btn" id="rtPdf">${ar ? "عرض وحفظ PDF" : "View and save as PDF"}</button>`;
 };
 HOOKS.rota = app => {
   const ws = R.ws || weekStart(today()); if (iAmLead()) attHooks(app, ws);
-  const save = fn => { const d = clone(rotaDoc(ws)); d.ws = ws; d.cells = d.cells || {}; fn(d); d.by = ME; d.at = Date.now(); Data.saveDoc("rota", ws, d); };
+  const save = fn => { const r = rotaRaw(ws), d = { ws, cells: clone(r.cells || {}), t: clone(r.t || {}), keys: clone(r.keys || {}) }; fn(d); d.by = ME; d.at = Date.now(); Data.saveDoc("rota", ws, d); };
   $("#rtPrev", app).onclick = () => { R.ws = addDays(ws, -7); render(); }; $("#rtNext", app).onclick = () => { R.ws = addDays(ws, 7); render(); };
-  { const h = $("#rtHand", app); if (h) h.onclick = () => { R.rtHand = !R.rtHand; render(); }; }
-  app.querySelectorAll("[data-rc]").forEach(b => b.onclick = () => { const [sid, i] = b.dataset.rc.split(":");
+  { const h = $("#rtHand", app); if (h) h.onclick = () => { R.rtHand = !R.rtHand; R.rtLv = false; render(); }; const l = $("#rtLv", app); if (l) l.onclick = () => { R.rtLv = !R.rtLv; R.rtHand = false; render(); }; }
+  app.querySelectorAll("[data-rc]").forEach(b => b.onclick = () => { const [sid, i] = b.dataset.rc.split(":"); if (R.rtLv || rotaLv(rotaDoc(ws), sid, i)) return rotaLeaveSheet(ws, sid, +i);
     if (R.rtHand) { const ar = LANG === "ar", d0 = rotaDoc(ws), cur = rotaT(d0, sid, i), v = window.prompt(ar ? "وقت البداية، مثل 1 PM أو 13:00. اكتب OFF للإجازة، أو اتركه فارغاً للمسح." : "Start time, such as 1 PM or 13:00. Type OFF for a day off, or leave it empty to clear the box.", cur ? T12(cur) : rotaCell(d0, sid, i)); if (v === null) return;
       const x = v.trim(), off = /^(off|إجازة|اجازة)$/i.test(x), t = off || !x ? "" : parseT(x); if (x && !off && !t) { toast(ar ? "لم أفهم الوقت. اكتب مثل 1 PM" : "That time was not understood. Type it like 1 PM"); return; }
       save(d => { d.cells[sid] = Object.assign({}, d.cells[sid]); d.t = d.t || {}; d.t[sid] = Object.assign({}, d.t[sid]); if (t) { d.cells[sid][i] = classOfT(t); d.t[sid][i] = t; } else { d.cells[sid][i] = off ? "OFF" : ""; delete d.t[sid][i]; } }); return; }
@@ -1418,8 +1441,7 @@ HOOKS.rota = app => {
       if (nx === "" || nx === "OFF") { d.cells[sid][i] = nx; delete d.t[sid][i]; } else { d.cells[sid][i] = classOfT(nx); d.t[sid][i] = nx; } }); });
   [["rtWk", "wk"], ["rtFri", "fri"]].forEach(([id, k]) => { const e = $("#" + id, app); if (e) e.onchange = () => { const list = [...new Set(e.value.split(/[,،;]/).map(x => parseT(x)).filter(Boolean))].sort(); if (!list.length) { toast(LANG === "ar" ? "اكتب وقتاً مثل 9 AM" : "Type a time such as 9 AM"); return render(); } const cur = Object.assign({ wk: rotaOpts(0), fri: rotaOpts(5) }, { [k]: list }); Data.saveCfg({ rotaTimes: cur }); toast(T("saved")); }; });
   app.querySelectorAll("[data-rk]").forEach(b => b.onclick = () => { const i = b.dataset.rk, cur = (rotaDoc(ws).keys || {})[i] || "", v = window.prompt(LANG === "ar" ? "من يحمل مفاتيح مخرج الطوارئ هذا اليوم؟ افصل الأسماء بفاصلة." : "Who holds the fire exit keys this day? Separate the names with a comma.", cur); if (v === null) return; save(d => { d.keys = Object.assign({}, d.keys); const x = v.split(/[,،]+/).map(s => s.trim()).filter(Boolean).join(", "); if (x) d.keys[i] = x; else delete d.keys[i]; }); });
-  const cp = $("#rtCopy", app); if (cp) cp.onclick = () => { const prev = S.rotas[addDays(ws, -7)]; if (!prev) return toast(LANG === "ar" ? "لا يوجد جدول للأسبوع السابق" : "There is no rota for last week"); save(d => { d.cells = clone(prev.cells || {}); d.t = clone(prev.t || {}); }); toast(T("saved")); };
-  const cl = $("#rtClear", app); if (cl) cl.onclick = () => ask(LANG === "ar" ? "مسح هذا الأسبوع؟" : "Clear this week?", "", LANG === "ar" ? "مسح" : "Clear", () => save(d => { d.cells = {}; d.t = {}; }), true);
+  const cl = $("#rtClear", app); if (cl) cl.onclick = () => ask(LANG === "ar" ? "الرجوع إلى نسخة الأسبوع السابق؟" : "Go back to following last week?", LANG === "ar" ? "تُحذف تعديلات هذا الأسبوع، ويعود ليتبع الأسبوع الذي قبله. الإجازات لا تتغير." : "The changes made to this week are removed, and it follows the week before again. Leave is not changed.", LANG === "ar" ? "نعم" : "Yes, follow last week", () => { Data.saveDoc("rota", ws, { ws, cells: {}, t: {}, keys: {}, by: ME, at: Date.now() }); }, true);
   ["Am", "Pm", "FriAm", "FriPm"].forEach(k => { const e = $("#rt" + k, app); if (e) e.onchange = () => Data.saveCfg({ shiftsV: 2, shifts: Object.assign({}, shifts(), { [k[0].toLowerCase() + k.slice(1)]: e.value.trim() }) }); });
   const rf = $("#rtFile", app); if (rf) rf.onchange = async e => { const f = e.target.files[0]; if (!f) return;
     try { const r = parseRota(await readSheetRows(f), ws); if (!r.people) throw new Error("No team members from this store were found in the file."); Data.saveDoc("rota", r.ws, { ws: r.ws, cells: r.cells, t: r.t || {}, keys: r.keys || {}, by: ME, at: Date.now() }); R.ws = r.ws;
@@ -1428,6 +1450,16 @@ HOOKS.rota = app => {
     render(); };
   $("#rtPdf", app).onclick = () => showPages(rotaPages(ws), "rota_" + ws);
 };
+/* pick the kind of leave for one person on one day. It writes the same leave records the yearly plan uses, so the plan and the balances follow. */
+function rotaLeaveSheet(ws, sid, i) { const ar = LANG === "ar", date = addDays(ws, i), cur = rotaLv(rotaDoc(ws), sid, i), in27 = date.slice(0, 4) === String(LV_YEAR), m = document.createElement("div"); m.className = "modal";
+  const line = k => { const left = lvLeft(sid, k), n = k === "sick" ? `${lvList().filter(x => x.who === sid && x.type === "sick" && lvLive(x) && x.from.slice(0, 4) === date.slice(0, 4)).reduce((n, x) => n + x.days, 0)} ${ar ? "مأخوذ في " : "taken in "}${date.slice(0, 4)}` : lvCounts(k, date) ? `${left} ${ar ? "متبقي" : "left"}` : (ar ? "لا يُخصم من رصيد " + LV_YEAR : "not taken from the " + LV_YEAR + " balance"), none = lvCounts(k, date) && k !== cur && left < 1;
+    return `<button class="btn ${k === cur ? "" : "alt"}" data-lk="${k}" ${none ? "disabled" : ""} style="display:flex;justify-content:space-between;gap:10px;text-align:start"><span>${LV_TYPES[k][ar ? 1 : 0]}${k === cur ? " ✓" : ""}</span><span class="small num" style="opacity:.8">${n}</span></button>`; };
+  m.innerHTML = `<div class="sheet stack" role="dialog" aria-modal="true"><h2>${esc(sName(sid))} · ${(ar ? DOW_AR : DOW)[i]} ${fmtD(date)}</h2>${Object.keys(LV_TYPES).map(line).join("")}
+    ${!in27 ? `<p class="small muted">${ar ? `هذا اليوم في ${date.slice(0, 4)}. الأرصدة في التطبيق لسنة ${LV_YEAR}، لذلك تُسجَّل الإجازة السنوية والشخصية والمرحّلة هنا دون خصم.` : `This day is in ${date.slice(0, 4)}. The balances in the app are for ${LV_YEAR}, so annual, carried and personal leave are recorded here without taking days off them.`}</p>` : ""}
+    ${cur ? `<button class="btn bad" data-lk="">${ar ? "إلغاء الإجازة لهذا اليوم" : "Remove the leave on this day"}</button>` : ""}<button class="btn alt" id="lkNo">${T("cancel")}</button></div>`;
+  document.body.appendChild(m); $("#lkNo", m).onclick = () => m.remove();
+  m.querySelectorAll("[data-lk]").forEach(b => b.onclick = async () => { const k = b.dataset.lk; m.remove(); if (k === cur) return;
+    try { await hrTx(d => lvDayApply(d, sid, date, k || null)); toast(k ? `${LV_TYPES[k][ar ? 1 : 0]} · ${sName(sid)} · ${fmtD(date)}` : (ar ? "أُلغيت الإجازة" : "Leave removed")); } catch (e) { console.error(e); toast(ar ? "تعذّر الحفظ. حاول مرة أخرى." : "Could not save. Try again."); } render(); }); }
 function rotaPages(ws) {
   const doc = rotaDoc(ws), people = staffList(), { day, per } = rotaCounts(doc, people), sh = (S.cfg && S.cfg.shifts) || {}, per1 = 18, pages = [];
   for (let p = 0; p < Math.max(1, Math.ceil(people.length / per1)); p++) {
@@ -1440,7 +1472,7 @@ function rotaPages(ws) {
       tx(c, "WEEKLY ROTA", 28, 30, 420, 58, { align: "l", max: 20, bold: 1 });
       if (im.logo) c.drawImage(im.logo, right - 34, 26, 34, 34);
       tx(c, "Store name and location code:  " + storeLine(), 28, 66, 470, 82, { align: "l", max: 9.5 }); tx(c, `Week:  Sunday ${fmtD(ws)}  to  Saturday ${fmtD(addDays(ws, 6))}`, 470, 66, right, 82, { align: "r", max: 9.5 });
-      tx(c, shiftLegend(), 28, 86, right, 100, { align: "l", max: 8.5 });
+      tx(c, shiftLegend() + (day.some(d => d.LV) ? "   |   " + Object.keys(LV_CODE).map(k => LV_CODE[k] + " = " + LV_TYPES[k][0].toLowerCase()).join(", ") : ""), 28, 86, right, 100, { align: "l", max: 8.5 });
       fill(28, top, right, top + hh, "#6e6e6e");
       const head = (s, x0, x1) => { c.save(); tx(c, s, x0, top, x1, top + hh, { max: 8.5, bold: 1, wrap: 1 }); c.restore(); };
       const white = fn => { const o = c.fillStyle; fn(); };
@@ -1452,11 +1484,11 @@ function rotaPages(ws) {
       let y = top + hh;
       chunk.forEach((s, k) => { const y1 = y + rh;
         tx(c, p * per1 + k + 1, X[0], y, X[1], y1, { max: 8.5 }); tx(c, s.id, X[1], y, X[2], y1, { max: 8.5 }); tx(c, s.short || s.name, X[2], y, X[3], y1, { align: "l", max: 8.5, bold: 1 }); tx(c, ROLES[s.role] ? ROLES[s.role].en : "", X[3], y, X[4], y1, { align: "l", max: 7.5 });
-        for (let i = 0; i < 7; i++) { const v = rotaCell(doc, s.id, i), a = 356 + i * dw; if (v === "OFF") fill(a, y, a + dw, y1, "#e4e4e4"); tx(c, v === "AM" || v === "PM" ? T12(rotaT(doc, s.id, i)) : v, a, y, a + dw, y1, { max: 9, bold: v !== "OFF" }); }
-        tx(c, per[s.id].AM, tx0, y, tx0 + tw, y1, { max: 8.5 }); tx(c, per[s.id].PM, tx0 + tw, y, tx0 + 2 * tw, y1, { max: 8.5 }); tx(c, per[s.id].OFF, tx0 + 2 * tw, y, right, y1, { max: 8.5 });
+        for (let i = 0; i < 7; i++) { const v = rotaCell(doc, s.id, i), a = 356 + i * dw; const lk = rotaLv(doc, s.id, i); if (v === "OFF") fill(a, y, a + dw, y1, lk ? "#cfcfcf" : "#e4e4e4"); tx(c, lk ? LV_CODE[lk] : v === "AM" || v === "PM" ? T12(rotaT(doc, s.id, i)) : v, a, y, a + dw, y1, { max: 9, bold: v !== "OFF" || !!lk }); }
+        tx(c, per[s.id].AM, tx0, y, tx0 + tw, y1, { max: 8.5 }); tx(c, per[s.id].PM, tx0 + tw, y, tx0 + 2 * tw, y1, { max: 8.5 }); tx(c, per[s.id].OFF + per[s.id].LV, tx0 + 2 * tw, y, right, y1, { max: 8.5 });
         y = y1; });
       const bodyEnd = y; let rowsY = [top, top + hh]; for (let k = 1; k <= chunk.length; k++) rowsY.push(top + hh + k * rh);
-      if (last) { [["Opening (starts before 3 PM)", "AM"], ["Closing", "PM"], ["Off", "OFF"]].forEach(([lab, key]) => { const y1 = y + rh; fill(28, y, right, y1, "#f0f0f0"); tx(c, lab, X[2], y, X[4], y1, { align: "l", max: 8.5, bold: 1 });
+      if (last) { day.forEach(d => { d.OFFALL = d.OFF + d.LV; }); [["Opening (starts before 3 PM)", "AM"], ["Closing", "PM"], ["Off and on leave", "OFFALL"]].forEach(([lab, key]) => { const y1 = y + rh; fill(28, y, right, y1, "#f0f0f0"); tx(c, lab, X[2], y, X[4], y1, { align: "l", max: 8.5, bold: 1 });
           for (let i = 0; i < 7; i++) tx(c, day[i][key], 356 + i * dw, y, 356 + (i + 1) * dw, y1, { max: 9, bold: 1 });
           const tot = day.reduce((a, d) => a + d[key], 0), col = key === "AM" ? 0 : key === "PM" ? 1 : 2; tx(c, tot, tx0 + col * tw, y, tx0 + (col + 1) * tw, y1, { max: 9, bold: 1 }); y = y1; rowsY.push(y); });
         if (doc.keys && Object.keys(doc.keys).length) { const y1 = y + 36; fill(28, y, right, y1, "#fff6dd"); tx(c, "Fire exit keys", X[2], y, X[4], y1, { align: "l", max: 8.5, bold: 1 });
@@ -1483,9 +1515,9 @@ const ROTA_TIMES_DEF = { wk: ["09:00", "15:30"], fri: ["14:00", "16:00"] };
 const rotaOpts = i => { const c = (S.cfg && S.cfg.rotaTimes) || {}, v = +i === 5 ? c.fri : c.wk; return v && v.length ? v : ROTA_TIMES_DEF[+i === 5 ? "fri" : "wk"]; };
 const classOfT = t => (t < "15:00" ? "AM" : "PM");
 const rotaT = (doc, sid, i) => { const v = (doc && doc.cells && doc.cells[sid] && doc.cells[sid][i]) || ""; if (v !== "AM" && v !== "PM") return ""; if (doc.t && doc.t[sid] && doc.t[sid][i]) return doc.t[sid][i]; const sh = shifts(), base = parseT(String(v === "AM" ? (+i === 5 ? sh.friAm : sh.am) : (+i === 5 ? sh.friPm : sh.pm)).split("-")[0]); return base || rotaOpts(i).find(t => classOfT(t) === v) || ""; };   // an older week without times shows the standard shift start
-const startOf = (date, sid) => rotaT(S.rotas[weekStart(date)], sid, parseD(date).getDay());
+const startOf = (date, sid) => rotaT(rotaDoc(weekStart(date)), sid, parseD(date).getDay());
 /* the start most people on that shift have that day (the break slots are built from it) */
-const commonStart = (date, v) => { const doc = S.rotas[weekStart(date)], i = parseD(date).getDay(), n = {}; if (doc && doc.cells) Object.keys(doc.cells).forEach(sid => { if (doc.cells[sid][i] === v) { const t = rotaT(doc, sid, i); if (t) n[t] = (n[t] || 0) + 1; } }); const best = Object.entries(n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]; return best ? best[0] : ""; };
+const commonStart = (date, v) => { const doc = rotaDoc(weekStart(date)), i = parseD(date).getDay(), n = {}; if (doc && doc.cells) Object.keys(doc.cells).forEach(sid => { if (doc.cells[sid][i] === v) { const t = rotaT(doc, sid, i); if (t) n[t] = (n[t] || 0) + 1; } }); const best = Object.entries(n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]; return best ? best[0] : ""; };
 const shiftTime = (date, v, sid) => { if (v !== "AM" && v !== "PM") return ""; const fri = parseD(date).getDay() === 5, s = shifts(), base = v === "AM" ? (fri ? s.friAm : s.am) : (fri ? s.friPm : s.pm), st = sid ? startOf(date, sid) : commonStart(date, v);
   if (!st) return base; const p = String(base).split("-").map(x => hm(x)); if (p.length !== 2 || p[0] === null || p[1] === null) return st; if (hmS(p[0]) === st) return base; let dur = p[1] - p[0]; if (dur <= 0) dur += 1440; return `${st} - ${hmS(hm(st) + dur)}`; };
 const rotaLegend = () => `Start times, Sunday to Thursday and Saturday: ${rotaOpts(0).map(T12).join(", ")}   |   Friday: ${rotaOpts(5).map(T12).join(", ")}   |   OFF = day off`;
@@ -1956,7 +1988,7 @@ const lenOf = p => +(p.len || 60);                              // breaks saved 
 S.brk = S.brk || {}; const brkSubs = {};
 const brkOf = date => brkClean(date, S.brk[date] || { date, picks: {}, extra: [] });
 /* breaks follow the rota of the day: a break kept by someone who is now off, or outside the shift they now work, is dropped so the time is free again */
-function brkClean(date, d) { if (!d || !d.picks || !S.rotas[weekStart(date)]) return d; Object.keys(d.picks).forEach(id => { const p = d.picks[id]; if (!p || !staff(id)) return; if (isOff(date, id)) { delete d.picks[id]; return; }
+function brkClean(date, d) { if (!d || !d.picks || !rotaKnown(weekStart(date))) return d; Object.keys(d.picks).forEach(id => { const p = d.picks[id]; if (!p || !staff(id)) return; if (isOff(date, id)) { delete d.picks[id]; return; }
     const sh = shiftOf(date, id); if (!["AM", "PM"].includes(sh)) return; const w = shiftTime(date, sh, id).split("-").map(x => hm(x)); if (w.length !== 2 || w[0] === null || w[1] === null) return; let [a, b] = w; if (b <= a) b += 1440; let t = hm(p.t); if (t === null) return; if (t < a && b > 1440) t += 1440; if (t < a || t + lenOf(p) > b) delete d.picks[id]; }); return d; }
 function brkWatch(date) {
   if (brkSubs[date]) return; brkSubs[date] = true;
@@ -2070,7 +2102,7 @@ async function rackMake(date) {
 }
 /* called while drawing the home page and the racks page: makes today's list once the rota is known, and adds a person who is working but not on it */
 function rackReady(date) {
-  rackWatch(date); if (date !== today() || !(date in S.rack)) return; const known = S.rotas[weekStart(date)] || Date.now() - RACK_T0 > 6000;
+  rackWatch(date); if (date !== today() || !(date in S.rack)) return; const known = rotaKnown(weekStart(date)) || Date.now() - RACK_T0 > 6000;
   if (S.rack[date] === null) { if (known) rackMake(date); else setTimeout(notify, 6200); return; }
   const d = S.rack[date];
   /* racks follow the rota of the day: the rack of someone who is now off goes back to be given out, and someone added to the day gets one */
@@ -2122,7 +2154,8 @@ function rackCard(me, mgr) {
    Everyone plans their own leave. The managers and the seniors approve, and can add or change anything.
    No day is closed: the busy seasons are only highlighted, so everybody sees them before they pick. */
 const LV_YEAR = 2027;
-const LV_TYPES = { annual: ["Annual leave", "إجازة سنوية", 26], carry: ["Carried from 2026", "مرحّلة من 2026", 8], personal: ["Personal leave", "إجازة شخصية", 5], comp: ["Comp off", "يوم تعويضي", 0] };
+const LV_TYPES = { annual: ["Annual leave", "إجازة سنوية", 26], carry: ["Carried from 2026", "مرحّلة من 2026", 8], personal: ["Personal leave", "إجازة شخصية", 5], comp: ["Comp off", "يوم تعويضي", 0], sick: ["Sick leave", "إجازة مرضية", null] };
+const LV_CODE = { annual: "AL", carry: "CF", personal: "PL", comp: "CO", sick: "SL" }, LV_SHORT_AR = { annual: "سنوية", carry: "مرحّلة", personal: "شخصية", comp: "تعويضي", sick: "مرضية" };
 /* expected dates. The Islamic dates follow the Umm al-Qura calendar and can move by a day with the moon sighting. */
 const SEASONS = [
   { k: "ram", n: ["Ramadan", "رمضان"], f: "2027-02-08", t: "2027-03-08", c: "rgba(242,162,12,.30)", moon: 1 },
@@ -2161,21 +2194,35 @@ async function attTx(ws, fn) {
 const lvList = () => Object.entries(S.hr.leave).map(([id, x]) => ({ id, ...x })).sort((a, b) => a.from.localeCompare(b.from) || a.who.localeCompare(b.who));
 const lvLive = x => x.st !== "no";
 const compEarned = who => Object.values(S.hr.comp).filter(c => c.who === who).reduce((a, c) => a + (+c.n || 0), 0);
+/* annual, carried and personal days are counted inside the planner year only. Comp off is earned and used in any year. Sick leave has no balance: it is only counted. */
 const lvAllow = (who, type) => type === "comp" ? compEarned(who) : LV_TYPES[type][2];
-const lvUsed = (who, type, except) => lvList().filter(x => x.who === who && x.type === type && lvLive(x) && x.id !== except).reduce((a, x) => a + x.days, 0);
-const lvLeft = (who, type) => lvAllow(who, type) - lvUsed(who, type);
+const lvUsed = (who, type, except) => lvList().filter(x => x.who === who && x.type === type && lvLive(x) && x.id !== except && (type === "comp" || x.from.slice(0, 4) === String(LV_YEAR))).reduce((a, x) => a + x.days, 0);
+const lvLeft = (who, type) => lvAllow(who, type) === null ? null : lvAllow(who, type) - lvUsed(who, type);
+const lvNum = v => v === null ? "–" : v;
 const lvOn = (date, who) => lvList().filter(x => lvLive(x) && x.from <= date && date <= x.to && (!who || x.who === who));
 function lvCheck(who, type, f, t) { const ar = LANG === "ar";
   if (!f || !t) return ar ? "اختر تاريخ البداية والنهاية." : "Pick the first and the last day.";
   if (t < f) return ar ? "آخر يوم قبل أول يوم." : "The last day is before the first day.";
   if (type !== "comp" && (f.slice(0, 4) !== String(LV_YEAR) || t.slice(0, 4) !== String(LV_YEAR))) return ar ? `هذا المخطط لسنة ${LV_YEAR} فقط.` : `This planner is for ${LV_YEAR} only.`;
   if (lvList().some(x => x.who === who && lvLive(x) && x.from <= t && f <= x.to)) return ar ? "هذه الأيام تتداخل مع إجازة أخرى لك." : "These days overlap another leave already in the plan.";
-  const n = dSpan(f, t), left = lvLeft(who, type); if (n > left) return ar ? `الرصيد لا يكفي: المطلوب ${n} والمتبقي ${left}.` : `Not enough balance: ${n} days asked, ${left} left.`;
+  const n = dSpan(f, t), left = lvLeft(who, type); if (left !== null && n > left) return ar ? `الرصيد لا يكفي: المطلوب ${n} والمتبقي ${left}.` : `Not enough balance: ${n} days asked, ${left} left.`;
   return ""; }
+
+/* ---- one day of leave set or removed from the weekly rota. The plan and the balances are the same records, so both follow by themselves. ---- */
+function lvDayApply(d, who, date, type) { const L = d.leave, prev = addDays(date, -1), next = addDays(date, 1);
+  Object.keys(L).forEach(id => { const x = L[id]; if (x.who !== who || x.st === "no" || x.from > date || x.to < date) return;
+    if (x.from === x.to) delete L[id]; else if (x.from === date) x.from = next; else if (x.to === date) x.to = prev; else { L[lvId()] = Object.assign({}, x, { from: next, days: dSpan(next, x.to) }); x.to = prev; }
+    if (L[id]) x.days = dSpan(x.from, x.to); });
+  if (!type) return;
+  const ok = x => x.who === who && x.type === type && x.st === "ok", a = Object.keys(L).find(id => ok(L[id]) && L[id].to === prev), b = Object.keys(L).find(id => ok(L[id]) && L[id].from === next);
+  if (a && b) { L[a].to = L[b].to; delete L[b]; L[a].days = dSpan(L[a].from, L[a].to); }
+  else if (a) { L[a].to = date; L[a].days = dSpan(L[a].from, date); } else if (b) { L[b].from = date; L[b].days = dSpan(date, L[b].to); }
+  else L[lvId()] = { who, type, from: date, to: date, days: 1, st: "ok", note: "", by: ME, at: Date.now(), okBy: ME, okAt: Date.now(), src: "rota" }; }
+const lvCounts = (type, date) => type === "comp" || (type !== "sick" && date.slice(0, 4) === String(LV_YEAR));   // does a day of this type on this date come off a balance?
 
 /* ---- comp off: someone who worked all seven days of a finished week ---- */
 function compSuggest() { const out = [], t = today(); let ws = addDays(weekStart(t), -7);
-  for (let k = 0; k < 8 && ws >= "2026-11-22"; k++, ws = addDays(ws, -7)) { const r = S.rotas[ws]; attWatch(ws); if (!r || !r.cells) continue;
+  for (let k = 0; k < 8 && ws >= "2026-11-22"; k++, ws = addDays(ws, -7)) { const r = rotaDoc(ws); attWatch(ws); if (!r || !r.cells) continue;
     staffList().forEach(s => { const key = ws + ":" + s.id; if (S.hr.skip[key] || Object.values(S.hr.comp).some(c => c.key === key)) return;
       let worked = 0; for (let i = 0; i < 7; i++) { const v = (r.cells[s.id] || {})[i], d = addDays(ws, i), m = attMark(d, s.id); if ((v === "AM" || v === "PM") && !(m && m.st === "A") && !lvOn(d, s.id).length) worked++; }
       if (worked === 7) out.push({ key, ws, who: s.id }); }); }
@@ -2200,14 +2247,14 @@ VIEWS.leave = (me, mgr) => {
   hrWatch(); const ar = LANG === "ar", lead = iAmLead(), tab = R.tab || "me", who = lead && R.who ? R.who : ME, type = R.type || "annual", L2 = k => LV_TYPES[k][ar ? 1 : 0];
   const tabs = [["me", ar ? "خطتي" : "My plan"], ["team", ar ? "الفريق" : "Team"]].concat(lead ? [["comp", ar ? "الأيام التعويضية" : "Comp off"]] : []);
   let h = `<div class="sec"><h1>${ar ? `مخطط الإجازات ${LV_YEAR}` : `Leave planner ${LV_YEAR}`}</h1></div><div class="row" style="gap:6px;flex-wrap:wrap">${tabs.map(([k, l]) => `<button class="chip ${tab === k ? "acc" : ""}" data-tab="${k}" style="border:0;padding:9px 14px">${l}</button>`).join("")}</div>`;
-  const bal = id => `<table class="t num"><tr><th style="text-align:start">${ar ? "النوع" : "Type"}</th><th>${ar ? "الرصيد" : "Balance"}</th><th>${ar ? "مخطط" : "Planned"}</th><th>${ar ? "المتبقي" : "Left"}</th></tr>${Object.keys(LV_TYPES).map(k => `<tr><td style="text-align:start">${L2(k)}</td><td>${lvAllow(id, k)}</td><td>${lvUsed(id, k)}</td><td><b>${lvLeft(id, k)}</b></td></tr>`).join("")}</table>`;
+  const bal = id => `<table class="t num"><tr><th style="text-align:start">${ar ? "النوع" : "Type"}</th><th>${ar ? "الرصيد" : "Balance"}</th><th>${ar ? "مخطط" : "Planned"}</th><th>${ar ? "المتبقي" : "Left"}</th></tr>${Object.keys(LV_TYPES).map(k => `<tr><td style="text-align:start">${L2(k)}</td><td>${lvNum(lvAllow(id, k))}</td><td>${lvUsed(id, k)}</td><td><b>${lvNum(lvLeft(id, k))}</b></td></tr>`).join("")}</table>`;
   const item = (x, own) => `<div class="card stack"><div class="row"><span class="grow"><b>${own ? "" : esc(sName(x.who)) + " · "}${spanNice(x.from, x.to)}</b><div class="small muted">${L2(x.type)} · <span class="num">${x.days}</span> ${ar ? "يوم" : x.days === 1 ? "day" : "days"}${x.note ? " · " + esc(x.note) : ""}</div></span>${lvStatus(x, ar)}</div>${seasonsIn(x.from, x.to).length ? `<div class="row" style="gap:6px;flex-wrap:wrap">${lvChips(x.from, x.to, ar)}</div>` : ""}
     <div class="row" style="gap:6px;flex-wrap:wrap">${lead && x.st !== "ok" ? `<button class="btn sm" data-ok="${x.id}">${ar ? "اعتماد" : "Approve"}</button>` : ""}${lead && x.st !== "no" ? `<button class="btn sm alt" data-no="${x.id}">${ar ? "رفض" : "Decline"}</button>` : ""}${lead || (x.who === ME && x.st !== "ok") ? `<button class="btn sm alt" data-del="${x.id}">${ar ? "حذف" : "Remove"}</button>` : ""}</div></div>`;
   if (tab === "me") { const f = R.lf || "", t = R.lt || R.lf || "", n = f && t && t >= f ? dSpan(f, t) : 0, err = f ? lvCheck(who, type, f, t) : "", others = f && t >= f ? [...new Set(lvList().filter(x => lvLive(x) && x.who !== who && x.from <= t && f <= x.to).map(x => sName(x.who)))] : [];
     h += `<div class="card stack"><h3>${who === ME ? (ar ? "رصيدي" : "My balance") : esc(sName(who))}</h3>${bal(who)}</div>
       <div class="card stack"><h3>${ar ? "أضف إجازة" : "Plan a leave"}</h3>
         ${lead ? `<div class="field"><label for="lvWho">${ar ? "الموظف" : "Team member"}</label><select class="in" id="lvWho">${staffList().map(s => `<option value="${esc(s.id)}" ${s.id === who ? "selected" : ""}>${esc(s.short || s.name)}</option>`).join("")}</select></div>` : ""}
-        <div class="field"><label for="lvType">${ar ? "النوع" : "Type"}</label><select class="in" id="lvType">${Object.keys(LV_TYPES).map(k => `<option value="${k}" ${k === type ? "selected" : ""}>${L2(k)} (${lvLeft(who, k)} ${ar ? "متبقي" : "left"})</option>`).join("")}</select></div>
+        <div class="field"><label for="lvType">${ar ? "النوع" : "Type"}</label><select class="in" id="lvType">${Object.keys(LV_TYPES).filter(k => k !== "sick" || lead).map(k => `<option value="${k}" ${k === type ? "selected" : ""}>${L2(k)} (${k === "sick" ? lvUsed(who, k) + (ar ? " مأخوذ" : " taken") : lvLeft(who, k) + (ar ? " متبقي" : " left")})</option>`).join("")}</select></div>
         <div class="row"><div class="field grow"><label for="lvF">${ar ? "أول يوم" : "First day"}</label><input class="in num" type="date" id="lvF" min="${LV_YEAR}-01-01" max="${LV_YEAR}-12-31" value="${f}"></div><div class="field grow"><label for="lvT">${ar ? "آخر يوم" : "Last day"}</label><input class="in num" type="date" id="lvT" min="${LV_YEAR}-01-01" max="${LV_YEAR}-12-31" value="${t}"></div></div>
         <p class="small muted">${ar ? "أو اضغط على الأيام في التقويم بالأسفل: الضغطة الأولى لأول يوم والثانية لآخر يوم." : "Or tap the days in the calendar below: the first tap is the first day, the second tap is the last day."}</p>
         ${n ? `<p><b class="num">${n}</b> ${ar ? "يوم" : n === 1 ? "day" : "days"} · ${spanNice(f, t)}</p>` : ""}
@@ -2225,7 +2272,7 @@ VIEWS.leave = (me, mgr) => {
     h += `${lead && wait.length ? `<h2>${ar ? "بانتظار الاعتماد" : "Waiting for approval"} <span class="chip num">${wait.length}</span></h2><div class="stack">${wait.map(x => item(x)).join("")}</div>` : ""}
       ${lead ? `<div class="row" style="gap:8px">${list.length ? `<button class="btn alt sm grow" id="lvXls">${ar ? "تنزيل الخطة (Excel)" : "Download the plan (Excel)"}</button>` : ""}${iAmMgr() ? `<label class="btn alt sm grow" style="cursor:pointer">${ar ? "رفع خطة جديدة (Excel)" : "Upload a new plan (Excel)"}<input type="file" id="lvUp" accept=".xlsx,.xls" hidden></label>` : ""}</div>` : ""}
       <h2>${ar ? "كل الإجازات" : "All leaves"}</h2><div class="stack">${list.filter(x => !(lead && wait.includes(x))).map(x => item(x)).join("") || `<div class="card muted">${ar ? "لا شيء بعد." : "Nothing planned yet."}</div>`}</div>
-      <h2>${ar ? "أرصدة الفريق" : "Team balances"}</h2><div class="scroll card" style="padding:8px"><table class="t num" style="font-size:.85rem"><tr><th style="text-align:start">${ar ? "الموظف" : "Team member"}</th>${Object.keys(LV_TYPES).map(k => `<th>${L2(k)}</th>`).join("")}</tr>${staffList().map(s => `<tr><td style="text-align:start"><b>${esc(s.short || s.name)}</b></td>${Object.keys(LV_TYPES).map(k => `<td>${lvLeft(s.id, k)} <span class="muted">/ ${lvAllow(s.id, k)}</span></td>`).join("")}</tr>`).join("")}</table></div><p class="small muted">${ar ? "المتبقي / الرصيد." : "Left / balance."}</p>`; }
+      <h2>${ar ? "أرصدة الفريق" : "Team balances"}</h2><div class="scroll card" style="padding:8px"><table class="t num" style="font-size:.85rem"><tr><th style="text-align:start">${ar ? "الموظف" : "Team member"}</th>${Object.keys(LV_TYPES).map(k => `<th>${L2(k)}</th>`).join("")}</tr>${staffList().map(s => `<tr><td style="text-align:start"><b>${esc(s.short || s.name)}</b></td>${Object.keys(LV_TYPES).map(k => `<td>${k === "sick" ? lvUsed(s.id, k) : `${lvLeft(s.id, k)} <span class="muted">/ ${lvAllow(s.id, k)}</span>`}</td>`).join("")}</tr>`).join("")}</table></div><p class="small muted">${ar ? "المتبقي / الرصيد. الإجازة المرضية: عدد الأيام المأخوذة." : "Left / balance. Sick leave: days taken."}</p>`; }
   if (tab === "comp" && lead) { const sug = compSuggest(), comps = Object.entries(S.hr.comp).map(([id, c]) => ({ id, ...c })).sort((a, b) => (b.at || 0) - (a.at || 0));
     h += `${sug.length ? `<h2>${ar ? "عملوا أسبوعاً كاملاً بلا إجازة" : "Worked a full week with no day off"}</h2><div class="stack">${sug.map(x => `<div class="card stack"><b>${esc(sName(x.who))}</b><div class="small muted">${ar ? "أسبوع" : "Week of"} ${spanNice(x.ws, addDays(x.ws, 6))}: ${ar ? "سبعة أيام عمل في الجدول." : "seven working days on the rota."}</div><div class="row" style="gap:6px"><button class="btn sm" data-cadd="${x.key}">${ar ? "أضف يوماً تعويضياً" : "Add 1 comp off"}</button><button class="btn sm alt" data-cskip="${x.key}">${ar ? "تجاهل" : "Dismiss"}</button></div></div>`).join("")}</div>` : `<div class="card muted">${ar ? "لا أحد عمل أسبوعاً كاملاً بلا إجازة في الأسابيع الماضية." : "Nobody worked a full week without a day off in the past weeks."}</div>`}
       <h2>${ar ? "إضافة يدوية" : "Add by hand"}</h2><div class="card stack"><div class="field"><label for="cpWho">${ar ? "الموظف" : "Team member"}</label><select class="in" id="cpWho">${staffList().map(s => `<option value="${esc(s.id)}">${esc(s.short || s.name)}</option>`).join("")}</select></div>
@@ -3160,7 +3207,7 @@ function salesPeople(from, to, d, ar) {
   const byName = {}; staffList(true).forEach(s => { byName[s.short || s.name] = s.id; });
   const P = {}, get = k => (P[k] = P[k] || { k, s: 0, u: 0, r: 0, hit: 0, miss: 0, sh: 0, late: 0, min: 0, abs: 0, tt: 0, td: 0, tm: [], jd: 0, jl: [], jo: [], lates: [], absd: [], days: [] });
   const live = (S.cfg && S.cfg.liveFrom) || "", t0 = today();
-  for (let x = from; x <= to; x = addDays(x, 1)) { const ws = weekStart(x); attWatch(ws); const f = salesDay(x), i = parseD(x).getDay(), cells = (S.rotas[ws] && S.rotas[ws].cells) || {}, ppl = (f && f.people) || {}, tg = targetSAR(x);
+  for (let x = from; x <= to; x = addDays(x, 1)) { const ws = weekStart(x); attWatch(ws); const f = salesDay(x), i = parseD(x).getDay(), cells = rotaDoc(ws).cells || {}, ppl = (f && f.people) || {}, tg = targetSAR(x);
     const onRota = staffList(true).filter(s => ["AM", "PM"].includes((cells[s.id] || {})[i])); onRota.forEach(s => { get(s.id).sh++; });
     const sold = {}; Object.entries(ppl).forEach(([nm, v]) => { const k = byName[nm] || nm, o = get(k); o.s += v.s; o.u += v.u; o.r += v.r || 0; sold[k] = (sold[k] || 0) + v.s; });
     /* the day's target is shared equally between the sales team on the rota and anyone else who sold that day */
@@ -3563,7 +3610,7 @@ function homeAlerts(me) { const lead = iAmLead(); let h = ""; if (typeof tryRead
   return h; }
 
 /* ===================== new version check: the page tells you when an update is ready ===================== */
-const BUILD = "21 Dec 18:30"; let NEWVER = false;
+const BUILD = "21 Dec 19:59"; let NEWVER = false;
 async function verCheck() { if (NEWVER || !/^https?:/.test(location.protocol)) return; try { const r = await fetch("version.txt?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return; const v = (await r.text()).trim(); if (v && v !== BUILD) { NEWVER = true; if (ME) render(); } } catch (e) {} }
 const verReload = () => location.replace(location.pathname + "?v=" + Date.now() + location.hash);
 const verBar = () => (NEWVER ? `<button class="banner" id="verGo" style="width:100%;text-align:start;font-weight:700;background:var(--ok-soft);color:var(--ok);border-color:var(--ok)">${LANG === "ar" ? "يوجد تحديث جديد. اضغط هنا للتحديث." : "A new version is ready. Tap here to update."}</button>` : "");
