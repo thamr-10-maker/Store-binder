@@ -1728,7 +1728,7 @@ HOOKS.zones = app => {
 /* what each person sees at the top of their home page */
 function myDayCard(me) {
   const d = today(), ar = LANG === "ar", sh = shiftOf(d, ME), b = targetSAR(d), share = (me.role === "ss" || me.role === "sa") && !isOff(d, ME) ? shareOf(d) : null, zs = zonesOf(d, ME), bits = [];
-  if (b !== null) bits.push(`<div class="kpi"><b class="num">${money(b)}</b><span>${ar ? "هدف المتجر اليوم (ريال)" : "store target today (SAR)"}</span></div>`);
+  if (b !== null) bits.push(`<button class="kpi" data-catch="1" style="font:inherit;color:inherit;cursor:pointer;text-align:start"><b class="num">${money(b)}</b><span>${ar ? "هدف المتجر اليوم (ريال)" : "store target today (SAR)"}</span><span style="display:block;color:var(--accent);font-weight:600;margin-top:2px">${ar ? "اضغط: هدف التعويض" : "Tap: catch-up target"}</span></button>`);
   if (share !== null) bits.push(`<div class="kpi"><b class="num">${money(share)}</b><span>${ar ? "نصيبك اليوم (ريال)" : "your share today (SAR)"}</span></div>`);
   if (sh) bits.push(`<div class="kpi"><b>${sh === "OFF" ? "OFF" : esc(T12(startOf(d, ME)) || sh)}</b><span class="num">${sh === "OFF" ? (ar ? "إجازة" : "day off") : esc(shiftTime(d, sh, ME))}</span></div>`);
   let h = bits.length ? `<div class="kpis" style="grid-template-columns:repeat(${bits.length},1fr)">${bits.join("")}</div>` : "";
@@ -1737,6 +1737,32 @@ function myDayCard(me) {
   if (!iAmMgr() && jobs.length) h += `<button class="task due" data-go="plan"><span class="grow"><b>${ar ? "وزّع اليوم: " : "Assign today's "}${jobs.join(ar ? " و" : " and ")}</b><small>${every ? (ar ? "هذه مهمتك كل يوم" : "This is yours every day") : (ar ? "كلّفك المدير بذلك" : "The manager asked you to do this")}</small></span>${ICON.chev}</button>`;
   return h;
 }
+
+/* ---- catch-up target: what today has to bring in so the month still ends at 100%, 90% or 75% of its target.
+   Same sums as the target on the card: sales with tax in SAR against the day targets in SAR. What is still missing is spread over the days left
+   in step with the budget, so a day that was planned bigger carries more of it. ---- */
+const CATCH_AIMS = [100, 90, 75];
+function catchUp(d) { const ym = d.slice(0, 7), first = ym + "-01", open = closeCfg().openDate, o = { d, month: 0, sold: 0, soldTo: null, rem: 0, left: 0, today: targetSAR(d), miss: [], ppl: salesOn(d).length };
+  for (let x = first; x.slice(0, 7) === ym; x = addDays(x, 1)) { const t = targetSAR(x); if (t !== null) o.month += t;
+    if (x < d) { const v = daySales(x); if (v !== null) { o.sold += v; o.soldTo = x; } else if (t !== null && x >= open) o.miss.push(x); }
+    else if (t !== null) { o.rem += t; o.left++; } }
+  o.rows = CATCH_AIMS.map(p => { const need = o.month * p / 100 - o.sold; return { p, need, today: need <= 0 ? 0 : o.rem && o.today !== null ? o.today * need / o.rem : null, avg: need <= 0 ? 0 : o.left ? need / o.left : null }; });
+  return o; }
+async function catchSheet() { const ar = LANG === "ar", d = today(); try { if (typeof loadMonth === "function") await loadMonth(d.slice(0, 7)); } catch (e) {}
+  const o = catchUp(d), split = o.ppl && (!S.cfg || S.cfg.budgetSplit !== false), m = document.createElement("div"); m.className = "modal";
+  const cell = v => v === null ? "–" : money(Math.round(v));
+  m.innerHTML = `<div class="sheet stack" role="dialog" aria-modal="true" id="catchSheet"><h2>${ar ? "هدف التعويض اليوم" : "Catch-up target for today"}</h2>
+    <table class="t num"><tr><td style="text-align:start">${ar ? "هدف الشهر" : "Month target"}</td><td><b>${money(Math.round(o.month))}</b></td></tr>
+      <tr><td style="text-align:start">${ar ? "المبيعات" : "Sold"}${o.soldTo ? (ar ? " حتى " : " up to ") + fmtD(o.soldTo) : ""}</td><td><b>${money(Math.round(o.sold))}</b> <span class="muted">${o.month ? Math.round(o.sold / o.month * 100) + "%" : ""}</span></td></tr>
+      <tr><td style="text-align:start">${ar ? "الأيام الباقية مع اليوم" : "Days left, with today"}</td><td><b>${o.left}</b></td></tr>
+      <tr><td style="text-align:start">${ar ? "هدف اليوم الأصلي" : "Today's planned target"}</td><td><b>${cell(o.today)}</b></td></tr></table>
+    <table class="t num"><tr><th style="text-align:start">${ar ? "لإنهاء الشهر عند" : "To end the month at"}</th><th>${ar ? "هدف اليوم" : "Today's target"}</th>${split ? `<th>${ar ? "لكل بائع" : "Each seller"}</th>` : ""}<th>${ar ? "الباقي كله" : "Still to sell"}</th></tr>
+      ${o.rows.map(r => `<tr><td style="text-align:start"><b>${r.p}%</b>${r.p === 75 ? `<div class="small muted">${ar ? "بداية العمولة" : "commission starts"}</div>` : ""}</td>${r.need <= 0 ? `<td colspan="${split ? 3 : 2}" style="color:var(--ok);font-weight:700">✓ ${ar ? "تحقّق" : "Already reached"}</td>` : `<td><b style="font-size:1.1rem">${cell(r.today)}</b></td>${split ? `<td>${cell(r.today === null ? null : r.today / o.ppl)}</td>` : ""}<td class="muted">${cell(r.need)}</td>`}</tr>`).join("")}</table>
+    <p class="small muted">${ar ? "بالريال شامل الضريبة، مثل الهدف في البطاقة. المبلغ الناقص يوزَّع على الأيام الباقية بنفس نسب الميزانية، فاليوم الأكبر في الخطة يحمل أكثر." : "In SAR with tax, the same as the target on the card. What is missing is spread over the days left in step with the budget, so a day planned bigger carries more."}${split ? (ar ? ` «لكل بائع» = هدف اليوم على ${o.ppl} بائعين يعملون اليوم.` : ` “Each seller” is today's target split between the ${o.ppl} sellers working today.`) : ""}</p>
+    ${o.miss.length ? `<div class="banner">${ar ? `لا توجد مبيعات محفوظة لـ ${o.miss.length} يوم: ${o.miss.map(fmtD).join("، ")}. حُسبت صفراً، فالأهداف أعلاه أعلى من الحقيقة. ارفع ملف المبيعات لتلك الأيام.` : `No sales are saved for ${o.miss.length} ${o.miss.length === 1 ? "day" : "days"}: ${o.miss.map(fmtD).join(", ")}. They count as zero, so the targets above are higher than they should be. Upload the sales file for those days.`}</div>` : ""}
+    <button class="btn" id="catchOk">${ar ? "إغلاق" : "Close"}</button></div>`;
+  document.body.appendChild(m); $("#catchOk", m).onclick = () => m.remove(); m.onclick = e => { if (e.target === m) m.remove(); }; }
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-catch]"); if (b) catchSheet(); });
 
 /* ===================== daily sales report (same sums as the company DSR file) ===================== */
 const dsrCfg = () => Object.assign({ rate: 0.9778, atv: 800, upt: 1.4, conv: 14, conv27: 15, budgetCur: "AED" }, (S.cfg && S.cfg.dsr) || {});
@@ -3629,7 +3655,7 @@ function homeAlerts(me) { const lead = iAmLead(); let h = ""; if (typeof tryRead
   return h; }
 
 /* ===================== new version check: the page tells you when an update is ready ===================== */
-const BUILD = "22 Dec 16:15"; let NEWVER = false;
+const BUILD = "22 Dec 19:25"; let NEWVER = false;
 async function verCheck() { if (NEWVER || !/^https?:/.test(location.protocol)) return; try { const r = await fetch("version.txt?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return; const v = (await r.text()).trim(); if (v && v !== BUILD) { NEWVER = true; if (ME) render(); } } catch (e) {} }
 const verReload = () => location.replace(location.pathname + "?v=" + Date.now() + location.hash);
 const verBar = () => (NEWVER ? `<button class="banner" id="verGo" style="width:100%;text-align:start;font-weight:700;background:var(--ok-soft);color:var(--ok);border-color:var(--ok)">${LANG === "ar" ? "يوجد تحديث جديد. اضغط هنا للتحديث." : "A new version is ready. Tap here to update."}</button>` : "");
