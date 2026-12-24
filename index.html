@@ -3206,30 +3206,37 @@ function engStat(sid) { const e = engOf(sid), lv = e.lv || 0, o = { lv, say: 0, 
   o.say = engAll(lv, "say").filter(x => c[x[0]] && c[x[0]].s === 1).length; o.hear = engAll(lv, "hear").filter(x => q[x[0]] && q[x[0]].s === 1).length;
   const days = Object.keys(e.days || {}).sort(); o.last = days[days.length - 1] || ""; const from = addDays(today(), -6); o.week = days.filter(d => d >= from).length; return o; }
 const engFollows = () => { const s = staff(ME); return !!s && (s.role === "sm" || s.role === "dsm" || jobTrainers().includes(ME)); };
-function engSpeak(text, slow) { try { const y = window.speechSynthesis; if (!y) return false; y.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = "en-US"; u.rate = slow ? 0.6 : 0.9;
-    const v = y.getVoices().filter(x => /^en[-_]/i.test(x.lang)); if (v.length) u.voice = v.find(x => /en[-_]US/i.test(x.lang)) || v[0]; y.speak(u); return true; } catch (e) { return false; } }
-const engCanSpeak = () => typeof window.speechSynthesis !== "undefined" && typeof SpeechSynthesisUtterance !== "undefined";
-/* which card comes next: new ones first, then the ones marked "again", then the oldest learned */
-function engQueue(sit, lv, kind) { const e = engOf(ME), m = kind === "say" ? e.c || {} : e.q || {}, rank = x => { const r = m[x[0]]; return !r ? 0 : r.s === 1 ? 2 : 1; };
-  return engCards(sit, lv, kind).map((x, i) => [rank(x), (m[x[0]] && m[x[0]].at) || 0, i, x]).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).map(r => r[3]); }
+/* every sentence has a recorded audio file (audio/eng/<card id>.mp3, the reply of a customer card is <id>r.mp3), made with a natural-sounding voice.
+   Customers are spoken by several different voices. If a file cannot be played, the phone's own voice reads the sentence instead. */
+let ENG_AU = null;
+function engRobot(text, slow) { try { const y = window.speechSynthesis; if (!y) return; y.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = "en-US"; u.rate = slow ? 0.6 : 0.9;
+    const v = y.getVoices().filter(x => /^en[-_]/i.test(x.lang)); if (v.length) u.voice = v.find(x => /en[-_]US/i.test(x.lang)) || v[0]; y.speak(u); } catch (e) {} }
+function engSpeak(text, slow, aid) { try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) {}
+  if (!aid) return engRobot(text, slow);
+  try { const a = ENG_AU || (ENG_AU = new Audio()); a.pause(); a.onerror = () => engRobot(text, slow); a.src = "audio/eng/" + aid + ".mp3"; a.playbackRate = slow ? 0.72 : 1; a.currentTime = 0; const p = a.play(); if (p && p.catch) p.catch(() => {}); } catch (e) { engRobot(text, slow); } }
+const engStop = () => { try { ENG_AU && ENG_AU.pause(); window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) {} };
+/* one round mixes both kinds of card in the order of a real conversation: new ones first, then the ones marked "again" or answered wrong, then the oldest learned */
+function engQueue(sit, lv) { const e = engOf(ME), c = e.c || {}, q = e.q || {}, A = engCards(sit, lv, "say"), B = engCards(sit, lv, "hear"), step = B.length ? A.length / B.length : 0;
+  const all = A.map((x, i) => ["say", x, i]).concat(B.map((x, j) => ["hear", x, (j + 1) * step - 0.5]));
+  return all.map(([k, x, pos]) => { const r = (k === "say" ? c : q)[x[0]]; return [!r ? 0 : r.s === 1 ? 2 : 1, (r && r.at) || 0, pos, k, x[0]]; }).sort((a, b) => a[0] - b[0] || (a[0] ? a[1] - b[1] : 0) || a[2] - b[2]).map(r => [r[3], r[4]]); }
 const engMark = (kind, id, ok) => engSave(ME, { [kind === "say" ? "c" : "q"]: { [id]: { s: ok ? 1 : 0, at: Date.now(), d: today() } }, days: { [today()]: ((engOf(ME).days || {})[today()] || 0) + 1 } });
 
 VIEWS.english = (me, mgr) => { engWatch(); const ar = LANG === "ar", L3 = a => a[ar ? 1 : 0], e = engOf(ME), lv = e.lv || 0, g = R.eg, tab = R.tab || "mine", follow = engFollows();
-  const listen = (text, big) => engCanSpeak() ? `<div class="row" style="gap:8px"><button class="btn ${big ? "" : "sm"} grow" data-esay="${esc(text)}">▶ ${ar ? "استمع" : "Listen"}</button><button class="btn alt ${big ? "" : "sm"}" data-esay="${esc(text)}" data-slow="1">${ar ? "ببطء" : "Slowly"}</button></div>` : `<p class="small muted">${ar ? "هذا الهاتف لا يدعم النطق الصوتي." : "This phone cannot read the sentence out loud."}</p>`;
+  const listen = (text, big, aid) => `<div class="row" style="gap:8px"><button class="btn ${big ? "" : "sm"} grow" data-esay="${esc(text)}" data-eid="${aid}">▶ ${ar ? "استمع" : "Listen"}</button><button class="btn alt ${big ? "" : "sm"}" data-esay="${esc(text)}" data-eid="${aid}" data-slow="1">${ar ? "ببطء" : "Slowly"}</button></div>`;
   /* ---- a practice run ---- */
-  if (g) { const sit = ENG.find(s => s.id === g.sit), n = g.ids.length, id = g.ids[g.i], x = sit && sit[g.kind].find(c => c[0] === id);
+  if (g) { const sit = ENG.find(s => s.id === g.sit), n = g.ids.length, cur = g.ids[g.i], kind = cur && cur[0], x = cur && sit[kind].find(c => c[0] === cur[1]);
     let h = `<button class="back" id="egBack">‹ ${ar ? "كل المواقف" : "All situations"}</button><h1>${esc(L3(sit.t))}</h1>`;
-    if (!x) { const st = engStat(ME); return h + `<div class="card stack" style="text-align:center"><div style="font-size:2.4rem">✓</div><h2>${ar ? "انتهيت من هذه الجولة" : "You finished this round"}</h2><p class="muted">${g.kind === "say" ? (ar ? `أتقنت ${g.ok} من ${n}. الباقي سيرجع إليك في المرة القادمة.` : `${g.ok} of ${n} marked “Got it”. The rest will come back next time.`) : (ar ? `${g.ok} من ${n} إجابات صحيحة.` : `${g.ok} of ${n} right.`)}</p>
+    if (!x) { const st = engStat(ME); return h + `<div class="card stack" style="text-align:center"><div style="font-size:2.4rem">✓</div><h2>${ar ? "انتهيت من هذه الجولة" : "You finished this round"}</h2><p class="muted">${ar ? `${g.ok} من ${n} صحيحة من أول مرة.${g.ok < n ? " الباقي سيرجع إليك في الجولة القادمة." : ""}` : `${g.ok} of ${n} right first time.${g.ok < n ? " The rest will come back in the next round." : ""}`}</p>
       <button class="btn" id="egAgain">${ar ? "جولة أخرى" : "Another round"}</button><button class="btn alt" id="egBack2">${ar ? "كل المواقف" : "All situations"}</button><p class="small muted">${ar ? "مستواك الآن" : "Your level so far"}: ${st.say}/${st.sayN} ${ar ? "جملة" : "sentences"} · ${st.hear}/${st.hearN} ${ar ? "استماع" : "listening"}</p></div>`; }
-    h += `<div class="row small muted" style="justify-content:space-between"><span>${g.kind === "say" ? (ar ? "أنت تقول" : "You say") : (ar ? "العميل يقول" : "The customer says")}</span><span class="num">${g.i + 1} / ${n}</span></div><div class="bar"><i style="width:${Math.round(g.i / n * 100)}%"></i></div>`;
-    if (g.kind === "say") return h + `<div class="card stack"><div dir="ltr" style="font-size:1.45rem;font-weight:700;line-height:1.3;text-align:left">${esc(x[2])}</div><div dir="rtl" class="muted" style="font-size:1.05rem;text-align:right">${esc(x[3])}</div>${listen(x[2], true)}
+    h += `<div class="row small muted" style="justify-content:space-between"><span class="chip ${kind === "say" ? "acc" : ""}">${kind === "say" ? (ar ? "أنت تقول" : "You say") : (ar ? "العميل يقول" : "The customer says")}</span><span class="num">${g.i + 1} / ${n}</span></div><div class="bar"><i style="width:${Math.round(g.i / n * 100)}%"></i></div>`;
+    if (kind === "say") return h + `<div class="card stack"><div dir="ltr" style="font-size:1.45rem;font-weight:700;line-height:1.3;text-align:left">${esc(x[2])}</div><div dir="rtl" class="muted" style="font-size:1.05rem;text-align:right">${esc(x[3])}</div>${listen(x[2], true, x[0])}
         <p class="small muted">${ar ? "استمع، ثم قلها بصوت عالٍ مرتين. اضغط «أتقنتها» فقط إذا استطعت قولها دون النظر." : "Listen, then say it out loud twice. Tap “Got it” only if you can say it without looking."}</p></div>
       <div class="row" style="gap:8px"><button class="btn alt grow" data-emark="0" style="min-height:58px">${ar ? "مرة أخرى" : "Again"}</button><button class="btn grow" data-emark="1" style="min-height:58px">${ar ? "أتقنتها" : "Got it"} ✓</button></div>`;
     const done = g.pick != null, opts = g.opts;
-    return h + `<div class="card stack">${g.hide && !done ? `<p class="muted" style="text-align:center;padding:14px 0">${ar ? "استمع فقط. الكلمات مخفية." : "Listen only. The words are hidden."}</p>` : `<div dir="ltr" style="font-size:1.3rem;font-weight:700;line-height:1.3;text-align:left">“${esc(x[2])}”</div>${done || lv === 1 ? `<div dir="rtl" class="muted" style="text-align:right">${esc(x[3])}</div>` : ""}`}${listen(x[2], true)}
+    return h + `<div class="card stack">${g.hide && !done ? `<p class="muted" style="text-align:center;padding:14px 0">${ar ? "استمع فقط. الكلمات مخفية." : "Listen only. The words are hidden."}</p>` : `<div dir="ltr" style="font-size:1.3rem;font-weight:700;line-height:1.3;text-align:left">“${esc(x[2])}”</div>${done || lv === 1 ? `<div dir="rtl" class="muted" style="text-align:right">${esc(x[3])}</div>` : ""}`}${listen(x[2], true, x[0])}
         ${!done ? `<button class="btn sm alt" id="egHide" style="align-self:flex-start">${g.hide ? (ar ? "أظهر الكلمات" : "Show the words") : (ar ? "أخفِ الكلمات لتدريب السمع" : "Hide the words to train your ear")}</button>` : ""}</div>
       <h2>${ar ? "ماذا ترد؟" : "What do you answer?"}</h2><div class="stack">${opts.map((o, i) => { const right = o === x[4], cls = !done ? "" : right ? "done" : i === g.pick ? "late" : ""; return `<button class="task ${cls}" data-eopt="${i}" ${done ? "disabled" : ""} dir="ltr" style="text-align:left"><span class="grow"><b style="font-weight:600">${esc(o)}</b></span>${done && right ? `<span class="chip ok">✓</span>` : done && i === g.pick ? `<span class="chip bad">✗</span>` : ""}</button>`; }).join("")}</div>
-      ${done ? `<div class="banner" style="${opts[g.pick] === x[4] ? "background:var(--ok-soft);color:var(--ok)" : ""}">${opts[g.pick] === x[4] ? (ar ? "صحيح." : "Right.") : (ar ? "ليس هذا. الرد المناسب معلَّم بالأخضر." : "Not this one. The reply that works is marked in green.")}</div>${listen(x[4])}<button class="btn" id="egNext" style="min-height:56px">${ar ? "التالي" : "Next"} ›</button>` : ""}`; }
+      ${done ? `<div class="banner" style="${opts[g.pick] === x[4] ? "background:var(--ok-soft);color:var(--ok)" : ""}">${opts[g.pick] === x[4] ? (ar ? "صحيح." : "Right.") : (ar ? "ليس هذا. الرد المناسب معلَّم بالأخضر." : "Not this one. The reply that works is marked in green.")}</div>${listen(x[4], false, x[0] + "r")}<button class="btn" id="egNext" style="min-height:56px">${ar ? "التالي" : "Next"} ›</button>` : ""}`; }
   /* ---- first visit: pick a level ---- */
   const lvPick = `<div class="stack">${[1, 2, 3].map(k => `<button class="task ${lv === k ? "done" : ""}" data-elv="${k}"><span class="grow"><b>${L3(ENG_LV[k])}</b><small>${ENG_LV[k][ar ? 3 : 2]} · ${engAll(k, "say").length + engAll(k, "hear").length} ${ar ? "بطاقة" : "cards"}</small></span>${lv === k ? `<span class="chip ok">✓</span>` : ""}</button>`).join("")}</div>`;
   let h = `<h1>${ar ? "الإنجليزية مع العملاء" : "English for customers"}</h1>`;
@@ -3246,22 +3253,24 @@ VIEWS.english = (me, mgr) => { engWatch(); const ar = LANG === "ar", L3 = a => a
     <p class="small muted">${ar ? "خمس دقائق في اليوم تكفي. ابدأ بموقف «عندما لا تفهم العميل»." : "Five minutes a day is enough. Start with “When you don't understand”."}</p>`;
   h += ENG.map(s => { const a = engCards(s, lv, "say"), b = engCards(s, lv, "hear"), c = e.c || {}, q = e.q || {}, da = a.filter(x => c[x[0]] && c[x[0]].s === 1).length, db = b.filter(x => q[x[0]] && q[x[0]].s === 1).length; if (!a.length && !b.length) return "";
     return `<div class="card stack" style="gap:8px"><div class="row" style="gap:8px"><b class="grow">${esc(L3(s.t))}</b>${da + db >= a.length + b.length ? `<span class="chip ok">✓</span>` : `<span class="chip num">${da + db}/${a.length + b.length}</span>`}</div>
-      <div class="row" style="gap:8px">${a.length ? `<button class="btn sm grow" data-ego="${s.id}|say">${ar ? "أنت تقول" : "You say"} · ${da}/${a.length}</button>` : ""}${b.length ? `<button class="btn sm alt grow" data-ego="${s.id}|hear">${ar ? "العميل يقول" : "Customer says"} · ${db}/${b.length}</button>` : ""}</div></div>`; }).join("");
-  return h + `<p class="small muted">${ar ? "المدرّبون ومدير المتجر يرون تقدمك ليساعدوك. الهاتف يقرأ الجملة، لكنه لا يحكم على نطقك: اطلب من زميل أو مدرّب أن يسمعك." : "Your trainers and the store manager can see your progress, so they can help you. The phone reads the sentence, but it cannot judge how you sound: ask a colleague or a trainer to listen to you."}</p>`; };
+      <div class="bar"><i style="width:${Math.round((da + db) / (a.length + b.length) * 100)}%"></i></div><div class="small muted num">${ar ? "أنت تقول" : "You say"} ${da}/${a.length} · ${ar ? "العميل يقول" : "The customer says"} ${db}/${b.length}</div>
+      <button class="btn sm" data-ego="${s.id}">${da + db ? (ar ? "أكمل التدريب" : "Keep practising") : (ar ? "ابدأ" : "Start")}</button></div>`; }).join("");
+  return h + `<p class="small muted">${ar ? "المدرّبون ومدير المتجر يرون تقدمك ليساعدوك. التطبيق يُسمعك الجملة، لكنه لا يحكم على نطقك: اطلب من زميل أو مدرّب أن يسمعك." : "Your trainers and the store manager can see your progress, so they can help you. The app plays the sentence, but it cannot judge how you sound: ask a colleague or a trainer to listen to you."}</p>`; };
 HOOKS.english = (me, mgr) => { const lv = engOf(ME).lv || 0, keep = fn => { const y = window.scrollY; fn(); render(); window.scrollTo(0, y); };
-  const start = (sid, kind) => { const sit = ENG.find(s => s.id === sid), q = engQueue(sit, lv, kind).slice(0, 8); R.eg = { sit: sid, kind, ids: q.map(x => x[0]), i: 0, ok: 0, hide: false }; engOpts(); render(); window.scrollTo(0, 0); if (kind === "hear") engAuto(); };
-  const engOpts = () => { const g = R.eg; if (!g || g.kind !== "hear") return; const x = ENG.find(s => s.id === g.sit).hear.find(c => c[0] === g.ids[g.i]); g.pick = null; g.opts = x ? [x[4], x[5], x[6]].map(o => [Math.random(), o]).sort((a, b) => a[0] - b[0]).map(o => o[1]) : []; };
-  const engAuto = () => { const g = R.eg, x = g && ENG.find(s => s.id === g.sit).hear.find(c => c[0] === g.ids[g.i]); if (x) engSpeak(x[2]); };
-  const next = () => { R.eg.i++; engOpts(); render(); window.scrollTo(0, 0); if (R.eg.kind === "hear" && R.eg.i < R.eg.ids.length) engAuto(); };
+  const card = () => { const g = R.eg, c = g && g.ids[g.i]; return c ? [c[0], ENG.find(s => s.id === g.sit)[c[0]].find(x => x[0] === c[1])] : [null, null]; };
+  const prep = () => { const g = R.eg, [k, x] = card(); g.pick = null; g.opts = k === "hear" ? [x[4], x[5], x[6]].map(o => [Math.random(), o]).sort((a, b) => a[0] - b[0]).map(o => o[1]) : []; };
+  const auto = () => { const [k, x] = card(); if (x) engSpeak(x[2], false, x[0]); };                    // every new card is played once by itself
+  const start = sid => { const sit = ENG.find(s => s.id === sid); R.eg = { sit: sid, ids: engQueue(sit, lv).slice(0, 8), i: 0, ok: 0, hide: false }; prep(); render(); window.scrollTo(0, 0); auto(); };
+  const next = () => { R.eg.i++; prep(); render(); window.scrollTo(0, 0); if (R.eg.i < R.eg.ids.length) auto(); else engStop(); };
   app.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { R.tab = b.dataset.tab; render(); });
-  app.querySelectorAll("[data-esay]").forEach(b => b.onclick = () => engSpeak(b.dataset.esay, !!b.dataset.slow));
+  app.querySelectorAll("[data-esay]").forEach(b => b.onclick = () => engSpeak(b.dataset.esay, !!b.dataset.slow, b.dataset.eid));
   app.querySelectorAll("[data-elv]").forEach(b => b.onclick = async () => { R.egLv = false; await engSave(ME, { lv: +b.dataset.elv }); render(); });
-  app.querySelectorAll("[data-ego]").forEach(b => b.onclick = () => { const [sid, kind] = b.dataset.ego.split("|"); start(sid, kind); });
-  app.querySelectorAll("[data-emark]").forEach(b => b.onclick = () => { const g = R.eg, ok = b.dataset.emark === "1"; if (ok) g.ok++; engMark("say", g.ids[g.i], ok); next(); });
-  app.querySelectorAll("[data-eopt]").forEach(b => b.onclick = () => { const g = R.eg, x = ENG.find(s => s.id === g.sit).hear.find(c => c[0] === g.ids[g.i]); g.pick = +b.dataset.eopt; const ok = g.opts[g.pick] === x[4]; if (ok) g.ok++; engMark("hear", x[0], ok); keep(() => {}); });
+  app.querySelectorAll("[data-ego]").forEach(b => b.onclick = () => start(b.dataset.ego));
+  app.querySelectorAll("[data-emark]").forEach(b => b.onclick = () => { const g = R.eg, [k, x] = card(), ok = b.dataset.emark === "1"; if (ok) g.ok++; engMark("say", x[0], ok); next(); });
+  app.querySelectorAll("[data-eopt]").forEach(b => b.onclick = () => { const g = R.eg, [k, x] = card(); g.pick = +b.dataset.eopt; const ok = g.opts[g.pick] === x[4]; if (ok) g.ok++; engMark("hear", x[0], ok); keep(() => {}); if (ok) engSpeak(x[4], false, x[0] + "r"); });
   const on = (id, fn) => { const e = $("#" + id, app); if (e) e.onclick = fn; };
   on("egLv", () => keep(() => { R.egLv = !R.egLv; })); on("egHide", () => keep(() => { R.eg.hide = !R.eg.hide; })); on("egNext", next);
-  on("egBack", () => { try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) {} R.eg = null; render(); }); on("egBack2", () => { R.eg = null; render(); }); on("egAgain", () => start(R.eg.sit, R.eg.kind)); };
+  on("egBack", () => { engStop(); R.eg = null; render(); }); on("egBack2", () => { R.eg = null; render(); }); on("egAgain", () => start(R.eg.sit)); };
 
 /* ===================== the magic wall: the list of try-on pairs, loaded from the store's own file =====================
    Each line of the file is one try-on pair: item code, barcode, model, size, gender. The list feeds the daily Try ON count. */
@@ -3862,7 +3871,7 @@ function homeAlerts(me) { const lead = iAmLead(); let h = ""; if (typeof tryRead
   return h; }
 
 /* ===================== new version check: the page tells you when an update is ready ===================== */
-const BUILD = "24 Dec 19:03"; let NEWVER = false;
+const BUILD = "24 Dec 19:38"; let NEWVER = false;
 async function verCheck() { if (NEWVER || !/^https?:/.test(location.protocol)) return; try { const r = await fetch("version.txt?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return; const v = (await r.text()).trim(); if (v && v !== BUILD) { NEWVER = true; if (ME) render(); } } catch (e) {} }
 const verReload = () => location.replace(location.pathname + "?v=" + Date.now() + location.hash);
 const verBar = () => (NEWVER ? `<button class="banner" id="verGo" style="width:100%;text-align:start;font-weight:700;background:var(--ok-soft);color:var(--ok);border-color:var(--ok)">${LANG === "ar" ? "يوجد تحديث جديد. اضغط هنا للتحديث." : "A new version is ready. Tap here to update."}</button>` : "");
