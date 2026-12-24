@@ -3255,9 +3255,10 @@ function salesPeople(from, to, d, ar) {
   for (let x = from; x <= to; x = addDays(x, 1)) { const ws = weekStart(x); attWatch(ws); const f = salesDay(x), i = parseD(x).getDay(), cells = rotaDoc(ws).cells || {}, ppl = (f && f.people) || {}, tg = targetSAR(x);
     const onRota = staffList(true).filter(s => ["AM", "PM"].includes((cells[s.id] || {})[i])); onRota.forEach(s => { get(s.id).sh++; });
     const sold = {}; Object.entries(ppl).forEach(([nm, v]) => { const k = byName[nm] || nm, o = get(k); o.s += v.s; o.u += v.u; o.r += v.r || 0; sold[k] = (sold[k] || 0) + v.s; });
-    /* the day's target is shared equally between the sales team on the rota and anyone else who really sold that day.
-       A person who is off and only has a refund under their name (nothing sold, or less than was refunded) gets no target for that day. */
-    const sellers = [...new Set(onRota.filter(s => s.role === "ss" || s.role === "sa").map(s => s.id).concat(Object.keys(sold).filter(k => sold[k] > 0)))];
+    /* the day's target is shared equally between the sales team who are on the rota that day, and nobody else.
+       The rota is the one source: a sale or a refund keyed under someone who is off (an exchange done for their client) gives them no target.
+       When the rota changes, the shares and the reached/missed days change with it. */
+    const sellers = onRota.filter(s => s.role === "ss" || s.role === "sa").map(s => s.id);
     if (tg !== null && Object.keys(ppl).length && sellers.length) { const share = tg / sellers.length; sellers.forEach(k => { const o = get(k), ok = (sold[k] || 0) >= share; if (ok) o.hit++; else o.miss++; o.days.push({ x, s: sold[k] || 0, share, ok }); }); }
     /* daily tasks given to each person that day: done, or missed */
     if (x >= live && x < t0) try { tasksFor(x).filter(t => t.who && !t.carried).forEach(t => { const o = get(t.who); o.tt++; if (t.done) o.td++; else o.tm.push({ x, n: t.title }); }); } catch (e) {}
@@ -3291,7 +3292,7 @@ function salesPeople(from, to, d, ar) {
   /* everyone sees the sales leaderboard; lateness, absence and tasks of other people stay with the leads */
   if (!lead) { const top = rows.filter(o => o.r), mx = Math.max(1, ...top.map(o => o.s));
     h += `<div class="sec"><h2>${ar ? "ترتيب المبيعات" : "Sales leaderboard"}</h2><span class="small">${ar ? "الفريق كله" : "the whole team"}</span></div><div class="card stack" id="sdBoard">${top.map((o, i) => `<div><div class="row" style="gap:8px"><span class="muted num" style="width:20px">${i + 1}</span><b class="grow" ${o.k === ME ? 'style="color:var(--accent)"' : ""}>${esc(nm(o.k))}${o.k === ME ? (ar ? " (أنا)" : " (me)") : ""}</b><b class="num">${money(Math.round(o.s))}</b></div><div class="bar" style="margin-top:6px"><i style="width:${Math.max(2, Math.round(o.s / mx * 100))}%"></i></div><div class="small muted num" style="margin-top:4px">${o.r} ${ar ? "فاتورة" : "receipts"} · ${o.u} ${ar ? "قطعة" : "units"} · ${ar ? "متوسط الفاتورة" : "ATV"} ${money(Math.round(o.s / o.r))}</div></div>`).join("") || `<span class="muted">${ar ? "لا بيانات بعد." : "Nothing yet."}</span>`}</div>`; }
-  return h + `<p class="small muted">${ar ? "هدف اليوم يُقسم بالتساوي على فريق المبيعات في الجدول ومن باع في ذلك اليوم. يُحسب اليوم محققاً إذا بلغت مبيعات الموظف حصته. التأخير والغياب من سجل الحضور في صفحة الجدول." : "The day's target is shared equally between the sales team on the rota and anyone else who sold that day. A refund on a day off does not give that person a target. A day counts as reached when the person's sales meet that share. Late and absent come from the attendance marks on the Rota page. A small task left open after its deadline counts against the person who had it on the last day."}</p>`;
+  return h + `<p class="small muted">${ar ? "هدف اليوم يُقسم بالتساوي على فريق المبيعات الموجود في جدول ذلك اليوم فقط. من كان في إجازة لا يأخذ هدفاً حتى لو سُجّل باسمه بيع أو استرجاع. غيّر الجدول فتتغير الأهداف. يُحسب اليوم محققاً إذا بلغت مبيعات الموظف حصته. التأخير والغياب من سجل الحضور في صفحة الجدول." : "The day's target is shared equally between the sales team who are on the rota that day. Someone who is off gets no target, even with a sale or a refund under their name. Change the rota and the targets follow. A day counts as reached when the person's sales meet that share. Late and absent come from the attendance marks on the Rota page. A small task left open after its deadline counts against the person who had it on the last day."}</p>`;
 }
 function notMovingBlock(G, ar) {
   if (!(S.cfg && S.cfg.catalogDate)) return ""; const mode = R.nm || 0, lvl = R.nl === "colour" ? "colour" : "model", r = notMoving(mode, G, lvl), gl = k => (ar ? GEN_AR[k] || k : k);
@@ -3656,7 +3657,7 @@ function homeAlerts(me) { const lead = iAmLead(); let h = ""; if (typeof tryRead
   return h; }
 
 /* ===================== new version check: the page tells you when an update is ready ===================== */
-const BUILD = "24 Dec 16:18"; let NEWVER = false;
+const BUILD = "24 Dec 16:26"; let NEWVER = false;
 async function verCheck() { if (NEWVER || !/^https?:/.test(location.protocol)) return; try { const r = await fetch("version.txt?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return; const v = (await r.text()).trim(); if (v && v !== BUILD) { NEWVER = true; if (ME) render(); } } catch (e) {} }
 const verReload = () => location.replace(location.pathname + "?v=" + Date.now() + location.hash);
 const verBar = () => (NEWVER ? `<button class="banner" id="verGo" style="width:100%;text-align:start;font-weight:700;background:var(--ok-soft);color:var(--ok);border-color:var(--ok)">${LANG === "ar" ? "يوجد تحديث جديد. اضغط هنا للتحديث." : "A new version is ready. Tap here to update."}</button>` : "");
