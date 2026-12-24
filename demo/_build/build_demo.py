@@ -50,6 +50,9 @@ s = s[:a] + '''VIEWS.more = (me, mgr) => {
 rep("<main>${banners()}${verBar()}${backBar()}", '''<main><div class="banner" style="background:var(--surface2);color:var(--ink);font-size:.82rem">${LANG === "ar" ? "<b>نسخة تجريبية.</b> فريق وهمي وبيانات تجريبية. كل ما تكتبه يبقى في هذا المتصفح فقط، ولا يُرسل إلى أي خادم." : "<b>Demo copy.</b> Sample team, sample entries. Everything you enter stays in this browser only. Nothing is sent to a server."}</div>${banners()}${backBar()}''')
 rep('if (S.mode === "local") h += `<div class="banner">${T("localOnly")}</div>`;', "")
 s = s.replace("setTimeout(verCheck, 2500); setInterval(verCheck, 10 * 60 * 1000);", "")
+# the text reader builds its own file addresses from the page address, so in the demo folder they are spelled out in full
+n0 = s.count('workerPath: "ocr/worker.min.js", corePath: "ocr/", langPath: "ocr/"'); assert n0 >= 1
+s = s.replace('workerPath: "ocr/worker.min.js", corePath: "ocr/", langPath: "ocr/"', 'workerPath: new URL("ocr/worker.min.js", document.baseURI).href, corePath: new URL("ocr/", document.baseURI).href, langPath: new URL("ocr/", document.baseURI).href')
 s = s.replace("<title>", '<base href="../">\n<title>Demo · ', 1)
 os.makedirs(OUT, exist_ok=True); open(OUT + "/index.html", "w").write(s)
 print("demo built", len(s), "seed" if seed else "NO SEED")

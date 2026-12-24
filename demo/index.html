@@ -1886,7 +1886,7 @@ function zCanvas(im, box, outW) {
 }
 /* two looks: first find where the print is on the photo, then read only that part, enlarged */
 let ZW = null;                                   // the text reader, kept alive while several photos are read
-async function zWorker() { if (!ZW) { const T2 = await loadOcr(); ZW = await T2.createWorker("eng", 1, { workerPath: "ocr/worker.min.js", corePath: "ocr/", langPath: "ocr/" }); await ZW.setParameters({ tessedit_pageseg_mode: "6", preserve_interword_spaces: "1" }); } return ZW; }
+async function zWorker() { if (!ZW) { const T2 = await loadOcr(); ZW = await T2.createWorker("eng", 1, { workerPath: new URL("ocr/worker.min.js", document.baseURI).href, corePath: new URL("ocr/", document.baseURI).href, langPath: new URL("ocr/", document.baseURI).href }); await ZW.setParameters({ tessedit_pageseg_mode: "6", preserve_interword_spaces: "1" }); } return ZW; }
 async function zWorkerEnd() { const w = ZW; ZW = null; if (w) { try { await w.terminate(); } catch (e) {} } }
 async function zRead(file, onStep) {
   const url = URL.createObjectURL(file), im = new Image(); im.src = url; await im.decode(); const w = await zWorker();
@@ -2652,7 +2652,7 @@ function stockModelPage(all, st, cat, ar, lead) {
 const SCAN = { on: false, stream: null, seen: {}, busy: false, rot: 0 };
 let zxLoading = null, SCW = null;
 function loadZx() { if (window.ZXing) return Promise.resolve(window.ZXing); if (!zxLoading) zxLoading = new Promise((res, rej) => { const s = document.createElement("script"); s.src = "ocr/zxing.min.js"; s.onload = () => res(window.ZXing); s.onerror = () => { zxLoading = null; rej(new Error("Could not load the barcode reader.")); }; document.head.appendChild(s); }); return zxLoading; }
-async function scanWorker() { if (!SCW) { const T2 = await loadOcr(); SCW = await T2.createWorker("eng", 1, { workerPath: "ocr/worker.min.js", corePath: "ocr/", langPath: "ocr/" }); SCW.psm = ""; } return SCW; }
+async function scanWorker() { if (!SCW) { const T2 = await loadOcr(); SCW = await T2.createWorker("eng", 1, { workerPath: new URL("ocr/worker.min.js", document.baseURI).href, corePath: new URL("ocr/", document.baseURI).href, langPath: new URL("ocr/", document.baseURI).href }); SCW.psm = ""; } return SCW; }
 const gtinOf = t => { t = String(t || "").trim(); const m = t.match(/\/01\/(\d{14})/) || t.match(/\(01\)(\d{14})/); if (m) return m[1].replace(/^0/, ""); return /^\d{12,14}$/.test(t) ? t.replace(/^0(?=\d{13}$)/, "") : null; };
 function scanByBarcode(b) { const cat = CATALOG; if (!cat || !b) return null; const v = cat.bc[b] || cat.bc["0" + b] || cat.bc[b.replace(/^0+/, "")]; return v ? { code: v[0], size: v[1], how: "barcode" } : null; }
 /* turn a run of read characters into an item code: digit, 2 letters, 8 digits. Letters and digits that look alike are put right by position. */
