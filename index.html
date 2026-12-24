@@ -3059,6 +3059,210 @@ HOOKS.jobs = app => {
     send.disabled = true; try { await jobSave(id, rec); R.jd = null; R.tab = "goals"; R.jo = id; toast(ar ? "أُرسلت إلى الفريق" : "Sent to the team"); } catch (e) { console.error(e); toast(ar ? "تعذّر الحفظ. حاول مرة أخرى." : "Could not save. Try again."); } render(); };
 };
 
+/* ===================== English for the shop floor: self-study, each person at their own level =====================
+   Real moments with real customers, including the awkward ones. Every card is a whole sentence with its Arabic meaning, and the phone says it out loud.
+   "You say" cards are learned by listening and repeating. "The customer says" cards train the ear: hear it, then pick the reply.
+   Level 1 = short survival sentences, 2 = full polite sentences, 3 = handling problems. A level includes the levels under it.
+   Progress is kept per person in eng/<employee number>. The person, the trainers and the store managers can see it. */
+const ENG = [
+  { id: "hello", t: ["Saying hello", "الترحيب"], say: [
+    ["hello1", 1, "Welcome. How can I help?", "أهلاً بك. كيف أساعدك؟"],
+    ["hello2", 1, "Take your time.", "خذ وقتك."],
+    ["hello3", 1, "I'm here if you need a size.", "أنا هنا إذا احتجت مقاساً."],
+    ["hello4", 2, "Is it for running or for every day?", "هل هو للجري أم للاستخدام اليومي؟"],
+    ["hello5", 2, "Is it for you or is it a gift?", "هل هو لك أم هدية؟"],
+    ["hello6", 3, "I'm with another customer. I'll be with you in two minutes.", "أنا مع عميل آخر. سأكون معك خلال دقيقتين."]],
+    hear: [
+    ["hello7", 1, "I'm just looking, thanks.", "أتفرّج فقط، شكراً.", "Sure, take your time. I'm here if you need a size.", "This one is very nice. Try it.", "What is your size?"],
+    ["hello8", 1, "Excuse me, do you work here?", "عفواً، هل تعمل هنا؟", "Yes. How can I help?", "Take your time.", "Cash or card?"],
+    ["hello9", 2, "Excuse me, I've been waiting for a while.", "عفواً، أنا أنتظر منذ فترة.", "I'm sorry for the wait. How can I help you?", "Take your time.", "We are very busy today."]] },
+  { id: "lost", t: ["When you don't understand", "عندما لا تفهم العميل"], say: [
+    ["lost1", 1, "Sorry, can you say that again slowly?", "عفواً، هل يمكن أن تعيد ببطء؟"],
+    ["lost2", 1, "One moment, please.", "لحظة من فضلك."],
+    ["lost3", 1, "I'll get my colleague.", "سأنادي زميلي."],
+    ["lost4", 1, "Can you show me which one?", "هل يمكن أن تريني أي واحد؟"],
+    ["lost5", 2, "Do you mean this one?", "هل تقصد هذا؟"],
+    ["lost6", 2, "Sorry, my English is not strong. Can you write it here, please?", "عفواً، لغتي الإنجليزية ليست قوية. هل يمكن أن تكتبها هنا؟"],
+    ["lost7", 3, "Let me make sure I understood. You want this model in a bigger size?", "دعني أتأكد أنني فهمت. تريد هذا الموديل بمقاس أكبر؟"]],
+    hear: [
+    ["lost8", 1, "Have you got these in a ten and a half?", "هل عندكم هذا بمقاس عشرة ونصف؟", "One moment, let me check size ten and a half.", "Yes, it is ten riyals.", "The fitting room is there."],
+    ["lost9", 2, "I saw a pair online, the grey ones with the white sole. Do you have them?", "رأيت حذاءً في الموقع، الرمادي بنعل أبيض. هل هو عندكم؟", "Can you show me the picture, please?", "Yes, cash or card?", "Sorry, we are closing."],
+    ["lost10", 3, "Sorry, I was after the ones my mate had, not sure what they're called.", "عفواً، أبحث عن الحذاء الذي كان مع صديقي، لا أعرف اسمه.", "No problem. Do you have a picture, or can you tell me the colour?", "Sorry, we don't have this size.", "It is very light."]] },
+  { id: "size", t: ["Sizes and fit", "المقاسات والراحة"], say: [
+    ["size1", 1, "What size do you wear?", "ما مقاسك؟"],
+    ["size2", 1, "Try this one.", "جرّب هذا."],
+    ["size3", 1, "Is it comfortable?", "هل هو مريح؟"],
+    ["size4", 1, "Bigger or smaller?", "أكبر أم أصغر؟"],
+    ["size5", 2, "Is that a European, US or UK size?", "هل هذا مقاس أوروبي أم أمريكي أم بريطاني؟"],
+    ["size6", 2, "Walk a little and tell me how it feels.", "امشِ قليلاً وقل لي كيف تشعر."],
+    ["size7", 2, "Is there space in front of your toes?", "هل توجد مسافة أمام أصابعك؟"],
+    ["size8", 2, "Let me bring you half a size bigger.", "سأحضر لك نصف مقاس أكبر."],
+    ["size9", 3, "This model fits small. I suggest half a size up.", "هذا الموديل مقاسه صغير. أنصحك بنصف مقاس أكبر."],
+    ["size10", 3, "Your heel shouldn't move. If it slips, we go half a size down.", "الكعب يجب ألا يتحرك. إذا انزلق ننزل نصف مقاس."],
+    ["size11", 3, "We don't have a wide fit in this one, but this model is wider at the front.", "لا يوجد قالب عريض لهذا، لكن هذا الموديل أوسع من الأمام."]],
+    hear: [
+    ["size12", 1, "Can I try these on?", "هل يمكن أن أجرّب هذا؟", "Of course. What size do you wear?", "It is the last pair.", "Thank you. Have a nice day."],
+    ["size13", 2, "It's a bit tight on the sides.", "ضيّق قليلاً من الجوانب.", "Let me bring you half a size bigger.", "It is very light.", "Do you want a bag?"],
+    ["size14", 2, "I'm usually a 43, but it depends on the brand.", "مقاسي عادة 43، لكنه يختلف حسب الماركة.", "Okay, let's start with 43 and see how it feels.", "We don't have 43.", "It is for running."],
+    ["size15", 3, "My left foot is slightly bigger than my right. Which size should I go for?", "قدمي اليسرى أكبر قليلاً من اليمنى. أي مقاس آخذ؟", "Go with the size that fits the bigger foot.", "Take the smaller size.", "Sorry, the price is fixed."]] },
+  { id: "stock", t: ["Checking stock", "التوفر والمخزون"], say: [
+    ["stock1", 1, "Let me check.", "دعني أتحقق."],
+    ["stock2", 1, "Sorry, we don't have this size.", "عفواً، هذا المقاس غير متوفر."],
+    ["stock3", 1, "We have it in black only.", "متوفر بالأسود فقط."],
+    ["stock4", 2, "I'll check in the stockroom. It takes two minutes.", "سأتحقق في المخزن. يأخذ دقيقتين."],
+    ["stock5", 2, "This size is finished, but I have it in another colour.", "هذا المقاس انتهى، لكنه متوفر بلون آخر."],
+    ["stock6", 2, "This is the last pair.", "هذا آخر زوج."],
+    ["stock7", 3, "It's not in our store. Let me check if another branch has it.", "غير متوفر في متجرنا. دعني أتحقق إن كان في فرع آخر."],
+    ["stock8", 3, "I'm not sure about the date, and I don't want to promise.", "لست متأكداً من التاريخ، ولا أريد أن أعدك."],
+    ["stock9", 3, "I can take your number and call you when it arrives.", "يمكنني أخذ رقمك والاتصال بك عند وصوله."]],
+    hear: [
+    ["stock10", 1, "Do you have this in blue?", "هل عندكم هذا بالأزرق؟", "Let me check.", "It is the last pair.", "Bigger or smaller?"],
+    ["stock11", 2, "When will you get it back in stock?", "متى يتوفر مرة أخرى؟", "I'm not sure about the date. I can take your number and call you.", "Tomorrow, for sure.", "It is very comfortable."],
+    ["stock12", 3, "Can you hold these for me until tonight?", "هل يمكن أن تحجزه لي حتى الليلة؟", "Let me ask my manager about that. One moment, please.", "No.", "The price includes VAT."]] },
+  { id: "item", t: ["Questions about the product", "أسئلة عن المنتج"], say: [
+    ["item1", 1, "This one is for running.", "هذا للجري."],
+    ["item2", 1, "This one is for every day.", "هذا للاستخدام اليومي."],
+    ["item3", 1, "It's very light.", "خفيف جداً."],
+    ["item4", 2, "This one is softer. It has more cushioning.", "هذا أنعم. فيه توسيد أكثر."],
+    ["item5", 2, "This one is waterproof.", "هذا مقاوم للماء."],
+    ["item6", 2, "Do you run on the road or on trails?", "هل تجري على الطريق أم في المسارات الجبلية؟"],
+    ["item7", 2, "How many times a week do you run?", "كم مرة تجري في الأسبوع؟"],
+    ["item8", 3, "If you stand all day, I recommend this one.", "إذا كنت تقف طوال اليوم، أنصحك بهذا."],
+    ["item9", 3, "This is the newer version. The top is different, the sole is the same.", "هذا الإصدار الأحدث. الجزء العلوي مختلف والنعل نفسه."]],
+    hear: [
+    ["item10", 1, "Is this for running?", "هل هذا للجري؟", "Yes, this one is for running.", "Yes, it is the last pair.", "Cash or card?"],
+    ["item11", 2, "What's the difference between these two?", "ما الفرق بين هذين؟", "This one is softer, for long runs. This one is lighter.", "They are the same price.", "Let me check the stockroom."],
+    ["item12", 2, "Are these good for the gym?", "هل هذا مناسب للنادي؟", "For the gym I recommend this one. It's more stable.", "Yes, all shoes are good.", "The gym is on the second floor."],
+    ["item13", 3, "Are these the real thing? They're cheaper on some websites.", "هل هذا أصلي؟ سعره أقل في بعض المواقع.", "Yes. This is the official store, so everything here is original.", "I don't know.", "Sorry, the price is fixed."]] },
+  { id: "pay", t: ["Price and payment", "السعر والدفع"], say: [
+    ["pay1", 1, "The price is on the tag.", "السعر على البطاقة."],
+    ["pay2", 1, "Cash or card?", "نقداً أم بالبطاقة؟"],
+    ["pay3", 1, "Please tap your card here.", "قرّب بطاقتك هنا من فضلك."],
+    ["pay4", 1, "Here is your receipt.", "تفضّل الفاتورة."],
+    ["pay5", 2, "The price includes VAT.", "السعر شامل الضريبة."],
+    ["pay6", 2, "Sorry, the price is fixed.", "عفواً، السعر ثابت."],
+    ["pay7", 2, "The card didn't go through. Can you try again, or another card?", "البطاقة لم تُقبل. هل تجرّب مرة أخرى أو بطاقة أخرى؟"],
+    ["pay8", 2, "Do you need a bag?", "هل تحتاج كيساً؟"],
+    ["pay9", 3, "The machine is slow today. Please wait a moment and don't tap again.", "الجهاز بطيء اليوم. انتظر لحظة ولا تقرّب البطاقة مرة أخرى."],
+    ["pay10", 3, "There is no offer on this model now.", "لا يوجد عرض على هذا الموديل الآن."]],
+    hear: [
+    ["pay11", 1, "How much is this?", "كم سعر هذا؟", "The price is on the tag. Let me show you.", "It is very light.", "Bigger or smaller?"],
+    ["pay12", 2, "Can you give me a discount?", "هل يمكن أن تعطيني خصماً؟", "Sorry, the price is fixed.", "Yes. How much do you want?", "Cash or card?"],
+    ["pay13", 2, "It says declined. That's strange.", "مكتوب مرفوضة. غريب.", "No problem. Can you try again, or use another card?", "You have no money.", "Here is your receipt."],
+    ["pay14", 3, "Can I pay half in cash and half by card?", "هل يمكن أن أدفع نصفاً نقداً ونصفاً بالبطاقة؟", "Let me check with my colleague at the till.", "No, card only.", "The price includes VAT."]] },
+  { id: "tax", t: ["Tax free for tourists", "استرداد الضريبة للسياح"], say: [
+    ["tax1", 2, "Are you visiting Saudi Arabia?", "هل أنت زائر للسعودية؟"],
+    ["tax2", 2, "Can I see your passport, please?", "هل يمكن أن أرى جواز سفرك؟"],
+    ["tax3", 2, "Tax free is for purchases above 500 riyals.", "استرداد الضريبة للمشتريات فوق 500 ريال."],
+    ["tax4", 3, "Keep this form and show it at the airport before you fly.", "احتفظ بهذا النموذج وأظهره في المطار قبل السفر."],
+    ["tax5", 3, "You get the tax back at the airport, not here.", "تسترد الضريبة في المطار وليس هنا."],
+    ["tax6", 3, "Please keep the items unused until you leave the country.", "من فضلك لا تستخدم المشتريات حتى تغادر البلاد."]],
+    hear: [
+    ["tax7", 2, "Can I get tax free on this?", "هل يمكن استرداد الضريبة على هذا؟", "Are you visiting Saudi Arabia? Can I see your passport, please?", "Sorry, the price is fixed.", "Yes, here is a discount."],
+    ["tax8", 3, "So do I get the money back now?", "هل أسترد المبلغ الآن؟", "No, you get it at the airport. Show this form there.", "Yes, cash or card?", "Tomorrow, for sure."]] },
+  { id: "back", t: ["Exchange, refund and complaints", "الاستبدال والاسترجاع والشكاوى"], say: [
+    ["back1", 1, "Do you have the receipt?", "هل معك الفاتورة؟"],
+    ["back2", 1, "Exchange or refund?", "استبدال أم استرجاع؟"],
+    ["back3", 2, "When did you buy it?", "متى اشتريته؟"],
+    ["back4", 2, "Did you wear it outside?", "هل لبسته في الخارج؟"],
+    ["back5", 2, "Let me call my manager.", "سأنادي المدير."],
+    ["back6", 3, "I'm sorry about that. Can you show me where the problem is?", "آسف لذلك. هل يمكن أن تريني أين المشكلة؟"],
+    ["back7", 3, "I understand. Let me see what we can do.", "أفهمك. دعني أرى ما يمكن فعله."],
+    ["back8", 3, "I can't decide this myself, but I'll ask my manager now.", "لا أستطيع أن أقرر هذا بنفسي، لكنني سأسأل المدير الآن."],
+    ["back9", 3, "The refund goes back to the same card. The bank can take a few days.", "المبلغ يرجع إلى نفس البطاقة. البنك قد يأخذ عدة أيام."]],
+    hear: [
+    ["back10", 1, "I want to return these.", "أريد إرجاع هذا.", "Do you have the receipt?", "Try this one.", "It is very light."],
+    ["back11", 2, "I bought these last week and they hurt my feet.", "اشتريت هذا الأسبوع الماضي وهو يؤلم قدمي.", "I'm sorry about that. Do you have the receipt? Let me see what we can do.", "You must run more.", "This is not our problem."],
+    ["back12", 2, "I don't have the receipt.", "ليست معي الفاتورة.", "Let me ask my manager what we can do.", "Then I cannot help you. Goodbye.", "Cash or card?"],
+    ["back13", 3, "The sole came off after two months. That's not acceptable.", "النعل انفصل بعد شهرين. هذا غير مقبول.", "I'm sorry about that. Can I see the shoes? I'll call my manager.", "It is normal.", "Sorry, the price is fixed."],
+    ["back14", 3, "I want to speak to the manager.", "أريد التحدث مع المدير.", "Of course. One moment, I'll call the manager.", "The manager is busy.", "Why?"]] },
+  { id: "shop", t: ["Around the store", "داخل المتجر"], say: [
+    ["shop1", 1, "The fitting room is there.", "غرفة القياس هناك."],
+    ["shop2", 1, "Please have a seat.", "تفضّل بالجلوس."],
+    ["shop3", 1, "Thank you. Have a nice day.", "شكراً لك. يوماً سعيداً."],
+    ["shop4", 2, "Would you like socks with that?", "هل تريد جوارب معه؟"],
+    ["shop5", 2, "Do you need a gift receipt?", "هل تحتاج فاتورة هدية؟"],
+    ["shop6", 2, "I can keep your bags here while you try.", "يمكنني حفظ أكياسك هنا وأنت تجرّب."],
+    ["shop7", 3, "We're closing in ten minutes, but take your time. I'll help you finish.", "نغلق بعد عشر دقائق، لكن خذ وقتك. سأساعدك حتى تنتهي."]],
+    hear: [
+    ["shop8", 1, "Where can I pay?", "أين أدفع؟", "The till is this way. Follow me, please.", "The price is on the tag.", "Take your time."],
+    ["shop9", 2, "Where are the toilets?", "أين دورات المياه؟", "They're outside the store. Follow the signs in the mall.", "Sorry, we don't have this size.", "Please have a seat."],
+    ["shop10", 2, "Can I leave my bags here while I look around?", "هل يمكن أن أترك أكياسي هنا وأنا أتجوّل؟", "Yes, I can keep them here for you.", "No bags.", "Do you need a bag?"]] }
+];
+const ENG_LV = [null, ["Starter", "مبتدئ", "Short sentences to get by", "جمل قصيرة تكفي للتعامل"], ["Middle", "متوسط", "Full polite sentences", "جمل كاملة ومهذبة"], ["Confident", "متمكن", "Handling problems", "التعامل مع المشاكل"]];
+let engSub = false; S.eng = S.eng || {};
+function engWatch() { if (engSub) return; engSub = true;
+  if (S.mode === "cloud") DB.collection("eng").onSnapshot(q => { const m = {}; q.forEach(d => { m[d.id] = d.data(); }); S.eng = m; notify(); }, e => console.error("eng", e));
+  else { try { S.eng = JSON.parse(localStorage.getItem("sb-eng") || "{}"); } catch (e) {} } }
+const engMerge = (a, b) => { Object.keys(b).forEach(k => { if (b[k] && typeof b[k] === "object" && !Array.isArray(b[k])) a[k] = engMerge(Object.assign({}, a[k] || {}), b[k]); else a[k] = b[k]; }); return a; };
+async function engSave(sid, patch) { S.eng[sid] = engMerge(Object.assign({}, S.eng[sid] || {}), patch);          // the screen does not wait for the network
+  if (S.mode === "cloud") { try { await DB.doc("eng/" + sid).update(patch); } catch (e) { console.error("eng save", e); } } else { try { localStorage.setItem("sb-eng", JSON.stringify(S.eng)); } catch (e) {} } }
+const engOf = sid => S.eng[sid] || {};
+const engCards = (sit, lv, kind) => sit[kind].filter(c => c[1] <= lv);
+const engAll = (lv, kind) => ENG.reduce((a, s) => a.concat(engCards(s, lv, kind)), []);
+/* one person's numbers at their own level */
+function engStat(sid) { const e = engOf(sid), lv = e.lv || 0, o = { lv, say: 0, sayN: 0, hear: 0, hearN: 0, last: "", week: 0 }; if (!lv) return o;
+  const c = e.c || {}, q = e.q || {}; o.sayN = engAll(lv, "say").length; o.hearN = engAll(lv, "hear").length;
+  o.say = engAll(lv, "say").filter(x => c[x[0]] && c[x[0]].s === 1).length; o.hear = engAll(lv, "hear").filter(x => q[x[0]] && q[x[0]].s === 1).length;
+  const days = Object.keys(e.days || {}).sort(); o.last = days[days.length - 1] || ""; const from = addDays(today(), -6); o.week = days.filter(d => d >= from).length; return o; }
+const engFollows = () => { const s = staff(ME); return !!s && (s.role === "sm" || s.role === "dsm" || jobTrainers().includes(ME)); };
+function engSpeak(text, slow) { try { const y = window.speechSynthesis; if (!y) return false; y.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = "en-US"; u.rate = slow ? 0.6 : 0.9;
+    const v = y.getVoices().filter(x => /^en[-_]/i.test(x.lang)); if (v.length) u.voice = v.find(x => /en[-_]US/i.test(x.lang)) || v[0]; y.speak(u); return true; } catch (e) { return false; } }
+const engCanSpeak = () => typeof window.speechSynthesis !== "undefined" && typeof SpeechSynthesisUtterance !== "undefined";
+/* which card comes next: new ones first, then the ones marked "again", then the oldest learned */
+function engQueue(sit, lv, kind) { const e = engOf(ME), m = kind === "say" ? e.c || {} : e.q || {}, rank = x => { const r = m[x[0]]; return !r ? 0 : r.s === 1 ? 2 : 1; };
+  return engCards(sit, lv, kind).map((x, i) => [rank(x), (m[x[0]] && m[x[0]].at) || 0, i, x]).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).map(r => r[3]); }
+const engMark = (kind, id, ok) => engSave(ME, { [kind === "say" ? "c" : "q"]: { [id]: { s: ok ? 1 : 0, at: Date.now(), d: today() } }, days: { [today()]: ((engOf(ME).days || {})[today()] || 0) + 1 } });
+
+VIEWS.english = (me, mgr) => { engWatch(); const ar = LANG === "ar", L3 = a => a[ar ? 1 : 0], e = engOf(ME), lv = e.lv || 0, g = R.eg, tab = R.tab || "mine", follow = engFollows();
+  const listen = (text, big) => engCanSpeak() ? `<div class="row" style="gap:8px"><button class="btn ${big ? "" : "sm"} grow" data-esay="${esc(text)}">▶ ${ar ? "استمع" : "Listen"}</button><button class="btn alt ${big ? "" : "sm"}" data-esay="${esc(text)}" data-slow="1">${ar ? "ببطء" : "Slowly"}</button></div>` : `<p class="small muted">${ar ? "هذا الهاتف لا يدعم النطق الصوتي." : "This phone cannot read the sentence out loud."}</p>`;
+  /* ---- a practice run ---- */
+  if (g) { const sit = ENG.find(s => s.id === g.sit), n = g.ids.length, id = g.ids[g.i], x = sit && sit[g.kind].find(c => c[0] === id);
+    let h = `<button class="back" id="egBack">‹ ${ar ? "كل المواقف" : "All situations"}</button><h1>${esc(L3(sit.t))}</h1>`;
+    if (!x) { const st = engStat(ME); return h + `<div class="card stack" style="text-align:center"><div style="font-size:2.4rem">✓</div><h2>${ar ? "انتهيت من هذه الجولة" : "You finished this round"}</h2><p class="muted">${g.kind === "say" ? (ar ? `أتقنت ${g.ok} من ${n}. الباقي سيرجع إليك في المرة القادمة.` : `${g.ok} of ${n} marked “Got it”. The rest will come back next time.`) : (ar ? `${g.ok} من ${n} إجابات صحيحة.` : `${g.ok} of ${n} right.`)}</p>
+      <button class="btn" id="egAgain">${ar ? "جولة أخرى" : "Another round"}</button><button class="btn alt" id="egBack2">${ar ? "كل المواقف" : "All situations"}</button><p class="small muted">${ar ? "مستواك الآن" : "Your level so far"}: ${st.say}/${st.sayN} ${ar ? "جملة" : "sentences"} · ${st.hear}/${st.hearN} ${ar ? "استماع" : "listening"}</p></div>`; }
+    h += `<div class="row small muted" style="justify-content:space-between"><span>${g.kind === "say" ? (ar ? "أنت تقول" : "You say") : (ar ? "العميل يقول" : "The customer says")}</span><span class="num">${g.i + 1} / ${n}</span></div><div class="bar"><i style="width:${Math.round(g.i / n * 100)}%"></i></div>`;
+    if (g.kind === "say") return h + `<div class="card stack"><div dir="ltr" style="font-size:1.45rem;font-weight:700;line-height:1.3;text-align:left">${esc(x[2])}</div><div dir="rtl" class="muted" style="font-size:1.05rem;text-align:right">${esc(x[3])}</div>${listen(x[2], true)}
+        <p class="small muted">${ar ? "استمع، ثم قلها بصوت عالٍ مرتين. اضغط «أتقنتها» فقط إذا استطعت قولها دون النظر." : "Listen, then say it out loud twice. Tap “Got it” only if you can say it without looking."}</p></div>
+      <div class="row" style="gap:8px"><button class="btn alt grow" data-emark="0" style="min-height:58px">${ar ? "مرة أخرى" : "Again"}</button><button class="btn grow" data-emark="1" style="min-height:58px">${ar ? "أتقنتها" : "Got it"} ✓</button></div>`;
+    const done = g.pick != null, opts = g.opts;
+    return h + `<div class="card stack">${g.hide && !done ? `<p class="muted" style="text-align:center;padding:14px 0">${ar ? "استمع فقط. الكلمات مخفية." : "Listen only. The words are hidden."}</p>` : `<div dir="ltr" style="font-size:1.3rem;font-weight:700;line-height:1.3;text-align:left">“${esc(x[2])}”</div>${done || lv === 1 ? `<div dir="rtl" class="muted" style="text-align:right">${esc(x[3])}</div>` : ""}`}${listen(x[2], true)}
+        ${!done ? `<button class="btn sm alt" id="egHide" style="align-self:flex-start">${g.hide ? (ar ? "أظهر الكلمات" : "Show the words") : (ar ? "أخفِ الكلمات لتدريب السمع" : "Hide the words to train your ear")}</button>` : ""}</div>
+      <h2>${ar ? "ماذا ترد؟" : "What do you answer?"}</h2><div class="stack">${opts.map((o, i) => { const right = o === x[4], cls = !done ? "" : right ? "done" : i === g.pick ? "late" : ""; return `<button class="task ${cls}" data-eopt="${i}" ${done ? "disabled" : ""} dir="ltr" style="text-align:left"><span class="grow"><b style="font-weight:600">${esc(o)}</b></span>${done && right ? `<span class="chip ok">✓</span>` : done && i === g.pick ? `<span class="chip bad">✗</span>` : ""}</button>`; }).join("")}</div>
+      ${done ? `<div class="banner" style="${opts[g.pick] === x[4] ? "background:var(--ok-soft);color:var(--ok)" : ""}">${opts[g.pick] === x[4] ? (ar ? "صحيح." : "Right.") : (ar ? "ليس هذا. الرد المناسب معلَّم بالأخضر." : "Not this one. The reply that works is marked in green.")}</div>${listen(x[4])}<button class="btn" id="egNext" style="min-height:56px">${ar ? "التالي" : "Next"} ›</button>` : ""}`; }
+  /* ---- first visit: pick a level ---- */
+  const lvPick = `<div class="stack">${[1, 2, 3].map(k => `<button class="task ${lv === k ? "done" : ""}" data-elv="${k}"><span class="grow"><b>${L3(ENG_LV[k])}</b><small>${ENG_LV[k][ar ? 3 : 2]} · ${engAll(k, "say").length + engAll(k, "hear").length} ${ar ? "بطاقة" : "cards"}</small></span>${lv === k ? `<span class="chip ok">✓</span>` : ""}</button>`).join("")}</div>`;
+  let h = `<h1>${ar ? "الإنجليزية مع العملاء" : "English for customers"}</h1>`;
+  if (follow) h += `<div class="row">${[["mine", ar ? "تدريبي" : "My practice"], ["team", ar ? "متابعة الفريق" : "Team progress"]].map(([k, l]) => `<button class="chip ${tab === k ? "acc" : ""}" data-tab="${k}" style="border:0;padding:9px 14px;font-size:.9rem">${l}</button>`).join("")}</div>`;
+  if (follow && tab === "team") { const rows = staffList().map(s => ({ s, st: engStat(s.id) })).sort((a, b) => (b.st.last || "").localeCompare(a.st.last || "") || (b.st.say + b.st.hear) - (a.st.say + a.st.hear)), t = today();
+    return h + `<div class="card stack">${rows.map(({ s, st }) => { const tot = st.sayN + st.hearN, dn = st.say + st.hear, quiet = st.lv && (!st.last || st.last < addDays(t, -6));
+        return `<div style="border-bottom:1px solid var(--line);padding-bottom:10px"><div class="row" style="gap:8px"><b class="grow">${esc(s.short || s.name)}</b>${st.lv ? `<span class="chip">${L3(ENG_LV[st.lv])}</span>` : `<span class="chip">${ar ? "لم يبدأ" : "Not started"}</span>`}</div>
+          ${st.lv ? `<div class="bar" style="margin-top:6px"><i style="width:${tot ? Math.round(dn / tot * 100) : 0}%"></i></div><div class="small muted num" style="margin-top:4px">${ar ? "جمل" : "Sentences"} ${st.say}/${st.sayN} · ${ar ? "استماع" : "Listening"} ${st.hear}/${st.hearN} · ${ar ? "أيام التدريب هذا الأسبوع" : "days practised this week"} ${st.week}</div><div class="small ${quiet ? "" : "muted"}" style="${quiet ? "color:var(--warn)" : ""}">${st.last ? (ar ? "آخر تدريب " : "Last practice ") + dNice(st.last) : (ar ? "اختار المستوى ولم يتدرب بعد" : "Picked a level, no practice yet")}</div>` : ""}</div>`; }).join("")}</div>
+      <p class="small muted">${ar ? "الأرقام حسب مستوى كل موظف. «جمل» = ما علّم عليه الموظف «أتقنتها». «استماع» = آخر إجابة صحيحة." : "Numbers are at each person's own level. “Sentences” are the ones the person marked “Got it”. “Listening” counts the replies they last got right."}</p>`; }
+  if (!lv) return h + `<div class="card stack"><h2>${ar ? "اختر مستواك" : "Pick your level"}</h2><p class="muted">${ar ? "اختر ما يناسبك الآن. تستطيع تغييره في أي وقت." : "Pick what fits you now. You can change it any time."}</p>${lvPick}</div><p class="small muted">${ar ? "المدرّبون ومدير المتجر يرون تقدمك ليساعدوك." : "Your trainers and the store manager can see your progress, so they can help you."}</p>`;
+  const st = engStat(ME);
+  h += `<div class="card stack"><div class="row" style="gap:8px"><b class="grow">${ar ? "مستواي" : "My level"}: ${L3(ENG_LV[lv])}</b><button class="btn sm alt" id="egLv">${ar ? "تغيير" : "Change"}</button></div>${R.egLv ? lvPick : ""}
+      <div class="kpis"><div class="kpi"><b class="num">${st.say}/${st.sayN}</b><span>${ar ? "جمل أتقنتها" : "sentences I can say"}</span></div><div class="kpi"><b class="num">${st.hear}/${st.hearN}</b><span>${ar ? "استماع صحيح" : "listening, right"}</span></div><div class="kpi"><b class="num">${st.week}</b><span>${ar ? "أيام هذا الأسبوع" : "days this week"}</span></div></div></div>
+    <p class="small muted">${ar ? "خمس دقائق في اليوم تكفي. ابدأ بموقف «عندما لا تفهم العميل»." : "Five minutes a day is enough. Start with “When you don't understand”."}</p>`;
+  h += ENG.map(s => { const a = engCards(s, lv, "say"), b = engCards(s, lv, "hear"), c = e.c || {}, q = e.q || {}, da = a.filter(x => c[x[0]] && c[x[0]].s === 1).length, db = b.filter(x => q[x[0]] && q[x[0]].s === 1).length; if (!a.length && !b.length) return "";
+    return `<div class="card stack" style="gap:8px"><div class="row" style="gap:8px"><b class="grow">${esc(L3(s.t))}</b>${da + db >= a.length + b.length ? `<span class="chip ok">✓</span>` : `<span class="chip num">${da + db}/${a.length + b.length}</span>`}</div>
+      <div class="row" style="gap:8px">${a.length ? `<button class="btn sm grow" data-ego="${s.id}|say">${ar ? "أنت تقول" : "You say"} · ${da}/${a.length}</button>` : ""}${b.length ? `<button class="btn sm alt grow" data-ego="${s.id}|hear">${ar ? "العميل يقول" : "Customer says"} · ${db}/${b.length}</button>` : ""}</div></div>`; }).join("");
+  return h + `<p class="small muted">${ar ? "المدرّبون ومدير المتجر يرون تقدمك ليساعدوك. الهاتف يقرأ الجملة، لكنه لا يحكم على نطقك: اطلب من زميل أو مدرّب أن يسمعك." : "Your trainers and the store manager can see your progress, so they can help you. The phone reads the sentence, but it cannot judge how you sound: ask a colleague or a trainer to listen to you."}</p>`; };
+HOOKS.english = (me, mgr) => { const lv = engOf(ME).lv || 0, keep = fn => { const y = window.scrollY; fn(); render(); window.scrollTo(0, y); };
+  const start = (sid, kind) => { const sit = ENG.find(s => s.id === sid), q = engQueue(sit, lv, kind).slice(0, 8); R.eg = { sit: sid, kind, ids: q.map(x => x[0]), i: 0, ok: 0, hide: false }; engOpts(); render(); window.scrollTo(0, 0); if (kind === "hear") engAuto(); };
+  const engOpts = () => { const g = R.eg; if (!g || g.kind !== "hear") return; const x = ENG.find(s => s.id === g.sit).hear.find(c => c[0] === g.ids[g.i]); g.pick = null; g.opts = x ? [x[4], x[5], x[6]].map(o => [Math.random(), o]).sort((a, b) => a[0] - b[0]).map(o => o[1]) : []; };
+  const engAuto = () => { const g = R.eg, x = g && ENG.find(s => s.id === g.sit).hear.find(c => c[0] === g.ids[g.i]); if (x) engSpeak(x[2]); };
+  const next = () => { R.eg.i++; engOpts(); render(); window.scrollTo(0, 0); if (R.eg.kind === "hear" && R.eg.i < R.eg.ids.length) engAuto(); };
+  app.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { R.tab = b.dataset.tab; render(); });
+  app.querySelectorAll("[data-esay]").forEach(b => b.onclick = () => engSpeak(b.dataset.esay, !!b.dataset.slow));
+  app.querySelectorAll("[data-elv]").forEach(b => b.onclick = async () => { R.egLv = false; await engSave(ME, { lv: +b.dataset.elv }); render(); });
+  app.querySelectorAll("[data-ego]").forEach(b => b.onclick = () => { const [sid, kind] = b.dataset.ego.split("|"); start(sid, kind); });
+  app.querySelectorAll("[data-emark]").forEach(b => b.onclick = () => { const g = R.eg, ok = b.dataset.emark === "1"; if (ok) g.ok++; engMark("say", g.ids[g.i], ok); next(); });
+  app.querySelectorAll("[data-eopt]").forEach(b => b.onclick = () => { const g = R.eg, x = ENG.find(s => s.id === g.sit).hear.find(c => c[0] === g.ids[g.i]); g.pick = +b.dataset.eopt; const ok = g.opts[g.pick] === x[4]; if (ok) g.ok++; engMark("hear", x[0], ok); keep(() => {}); });
+  const on = (id, fn) => { const e = $("#" + id, app); if (e) e.onclick = fn; };
+  on("egLv", () => keep(() => { R.egLv = !R.egLv; })); on("egHide", () => keep(() => { R.eg.hide = !R.eg.hide; })); on("egNext", next);
+  on("egBack", () => { try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) {} R.eg = null; render(); }); on("egBack2", () => { R.eg = null; render(); }); on("egAgain", () => start(R.eg.sit, R.eg.kind)); };
+
 /* ===================== the magic wall: the list of try-on pairs, loaded from the store's own file =====================
    Each line of the file is one try-on pair: item code, barcode, model, size, gender. The list feeds the daily Try ON count. */
 let TRYON = null, tryLoading = null;
@@ -3593,7 +3797,7 @@ HOOKS.close = app => {
 
 /* ===================== the map of the app: five tabs, each one a short grouped list ===================== */
 const NAV = [["home", ["Today", "اليوم"], "home"], ["team", ["Team", "الفريق"], "team"], ["hsales", ["Sales", "المبيعات"], "sales"], ["hstock", ["Stock", "المخزون"], "stock"], ["more", ["More", "المزيد"], "more"]];
-const HUB_OF = { rota: "team", plan: "team", breaks: "team", jobs: "team", leave: "team", sales: "hsales", close: "hsales", msale: "hsales", callbacks: "hsales", salesup: "hsales", budget: "hsales", dsr: "hsales", safe: "hsales", stock: "hstock", racks: "hstock", requests: "hstock", magic: "hstock", forms: "more", records: "more", printing: "more", binder: "more", review: "more", audit: "more", config: "more", zones: "more" };
+const HUB_OF = { rota: "team", plan: "team", breaks: "team", jobs: "team", english: "team", leave: "team", sales: "hsales", close: "hsales", msale: "hsales", callbacks: "hsales", salesup: "hsales", budget: "hsales", dsr: "hsales", safe: "hsales", stock: "hstock", racks: "hstock", requests: "hstock", magic: "hstock", forms: "more", records: "more", printing: "more", binder: "more", review: "more", audit: "more", config: "more", zones: "more" };
 const tabOf = v => (v === "salesup" && R.focus === "recv" ? "hstock" : HUB_OF[v] || v);
 const backBar = () => { const hub = tabOf(R.view); if (hub === R.view) return ""; const t = NAV.find(n => n[0] === hub); return t ? `<button class="back" data-go="${hub}"><span class="flip" style="display:inline-block">‹</span> ${t[1][LANG === "ar" ? 1 : 0]}</button>` : ""; };
 ICON.team = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.700 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M16.500 14.200c2.600.300 4.500 2.500 4.500 5.300"/></svg>';
@@ -3611,7 +3815,8 @@ VIEWS.team = (me, mgr) => {
   const jb = safely(() => { jobWatch(); const o = jobList().filter(j => !jobTotals(j).over), late = o.filter(j => d > j.to).length; return late ? [ar ? `${late} متأخر` : `${late} late`, "bad"] : o.length ? [ar ? `${o.length} مفتوح` : `${o.length} open`, ""] : ["", ""]; }) || ["", ""];
   return `<h1>${ar ? "الفريق" : "Team"}</h1>
     ${hubGroup(ar ? "الدوام" : "Schedule", [hubRow("rota", ar ? "جدول الدوام" : "Rota", shift), hubRow("breaks", ar ? "الاستراحات" : "Breaks", brk), hubRow("leave", ar ? "الإجازات" : "Leave", lv[0], lv[1])])}
-    ${hubGroup(ar ? "العمل اليومي" : "Daily work", [canPlan ? hubRow("plan", ar ? "توزيع المهام والمناطق" : "Assign tasks and zones", lead ? tk : "") : "", hubRow("jobs", ar ? "مهام الفريق" : "Team tasks", jb[0], jb[1])])}`;
+    ${hubGroup(ar ? "العمل اليومي" : "Daily work", [canPlan ? hubRow("plan", ar ? "توزيع المهام والمناطق" : "Assign tasks and zones", lead ? tk : "") : "", hubRow("jobs", ar ? "مهام الفريق" : "Team tasks", jb[0], jb[1])])}
+    ${hubGroup(ar ? "التعلّم" : "Learning", [hubRow("english", ar ? "الإنجليزية مع العملاء" : "English for customers", safely(() => { engWatch(); const st = engStat(ME); return st.lv ? `${st.say + st.hear}/${st.sayN + st.hearN}` : (ar ? "ابدأ" : "Start"); }) || "")])}`;
 };
 VIEWS.hsales = (me, mgr) => {
   const ar = LANG === "ar", lead = iAmLead(), yd = addDays(today(), -1);
@@ -3657,7 +3862,7 @@ function homeAlerts(me) { const lead = iAmLead(); let h = ""; if (typeof tryRead
   return h; }
 
 /* ===================== new version check: the page tells you when an update is ready ===================== */
-const BUILD = "24 Dec 16:26"; let NEWVER = false;
+const BUILD = "24 Dec 19:03"; let NEWVER = false;
 async function verCheck() { if (NEWVER || !/^https?:/.test(location.protocol)) return; try { const r = await fetch("version.txt?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return; const v = (await r.text()).trim(); if (v && v !== BUILD) { NEWVER = true; if (ME) render(); } } catch (e) {} }
 const verReload = () => location.replace(location.pathname + "?v=" + Date.now() + location.hash);
 const verBar = () => (NEWVER ? `<button class="banner" id="verGo" style="width:100%;text-align:start;font-weight:700;background:var(--ok-soft);color:var(--ok);border-color:var(--ok)">${LANG === "ar" ? "يوجد تحديث جديد. اضغط هنا للتحديث." : "A new version is ready. Tap here to update."}</button>` : "");
