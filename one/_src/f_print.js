@@ -7,6 +7,7 @@ function openPaper(pages, title) { let n = 0; pages = pages.replace(/§P§/g, ()
 ACT.paperx = () => { document.body.classList.remove("paper"); $("#paper").innerHTML = ""; };
 ACT.print = () => window.print();
 ACT.paper = d => {
+  if (d.k === "AUD") { const a = auditById(d.id); if (!a) return toast("There is no report to show."); return openPaper(pAudit(a), `LP compliance report · ${STORES[a.si].name} · ${fmtDs(dayOf(a.t))}`); }
   const si = d.s != null && d.s !== "" ? +d.s : FEAT, m = MONTHS[d.m != null && d.m !== "" ? +d.m : CURM.i] || CURM, S = STORES[si], inc = d.id ? incById(d.id) : null; let pages, title;
   if (d.k === "ALL") { pages = pCover(si, m) + pIndex(si, m) + pA(si, m) + pB(si, Math.min(m.b, TODAY)) + pC(si, m) + pD(si, m) + pE(si, m) + pF(si, m) + pG(si) + incOf(si).filter(i => dayOf(i.rt) >= m.a && dayOf(i.rt) <= m.b).reverse().map(pH).join(""); title = `Monthly operational binder · ${S.name} · ${m.long}`; }
   else { pages = d.k === "A" ? pA(si, m) : d.k === "B" ? pB(si, d.d != null && d.d !== "" ? +d.d : Math.min(m.b, TODAY)) : d.k === "C" ? pC(si, m) : d.k === "D" ? pD(si, m) : d.k === "E" ? pE(si, m) : d.k === "F" ? pF(si, m) : d.k === "G" ? pG(si) : inc ? pH(inc) : ""; if (!pages) return toast("There is no report to show."); title = `Form ${d.k} · ${FORMS.find(f => f.k === d.k).name} · ${inc ? STORES[inc.si].name : S.name}${"ACDEF".includes(d.k) ? " · " + m.long : ""}`; }

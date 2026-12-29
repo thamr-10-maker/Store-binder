@@ -1,7 +1,7 @@
 # Builds ../index.html from the parts in this folder. Run: python3 one/_src/build.py
 import pathlib
 src = pathlib.Path(__file__).resolve().parent; out = src.parent
-js = "\n".join((src / f).read_text() for f in ["a_core.js", "b_data.js", "c_ui.js", "d_store.js", "e_mgmt.js", "f_print.js", "z_init.js"])
+js = "\n".join((src / f).read_text() for f in ["a_core.js", "b_data.js", "c_ui.js", "d_store.js", "e_mgmt.js", "f_print.js", "g_audit.js", "z_init.js"])
 css = (src / "style.css").read_text()
 html = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#000000">

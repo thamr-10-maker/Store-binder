@@ -1,6 +1,6 @@
 /* ---------- icons, small components ---------- */
 const ICONS = {
-  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', dot: '<circle cx="12" cy="12" r="3.5"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', clip: '<rect x="6" y="5" width="12" height="16" rx="1"/><path d="M9 5V3.5h6V5M9 13l2 2 4-4.5"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', dot: '<circle cx="12" cy="12" r="3.5"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', alert: '<path d="M12 4l9 15.5H3z"/><path d="M12 10v4.5M12 17.2v.3"/>',
   key: '<circle cx="8" cy="15" r="3.5"/><path d="M10.6 12.4L19 4M15.5 7.5l2.5 2.5"/>', flag: '<path d="M6 21V4M6 5h11l-2 3.5 2 3.5H6"/>',
   door: '<path d="M6 21V4h10v17M4 21h16M13 12.5v.5"/>', box: '<path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/>',
@@ -39,12 +39,12 @@ const dots = si => `<span class="dots">${FKEYS.map(f => { const s = clState(si, 
 
 /* ---------- shell, routing ---------- */
 const TABS = {
-  risk: [["overview", "Overview", "home"], ["stores", "Stores", "grid"], ["incidents", "Incidents", "flag"], ["year", "Year", "chart"], ["standard", "Standard", "book"]],
-  am: [["overview", "My area", "home"], ["incidents", "Inbox", "bell"], ["stores", "Stores", "grid"], ["year", "Year", "chart"]],
+  risk: [["overview", "Overview", "home"], ["stores", "Stores", "grid"], ["audits", "Audits", "clip"], ["incidents", "Incidents", "flag"], ["year", "Year", "chart"], ["standard", "Standard", "book"]],
+  am: [["overview", "My area", "home"], ["incidents", "Inbox", "bell"], ["stores", "Stores", "grid"], ["audits", "Audits", "clip"], ["year", "Year", "chart"]],
   sm: [["today", "Today", "home"], ["binder", "Binder", "book"], ["logs", "Logs", "list"], ["team", "Team", "users"], ["score", "Score", "chart"]],
   tm: [["today", "Today", "home"], ["logs", "Logs", "list"], ["me", "Me", "user"]]
 };
-const TABOF = { store: "stores", inc: "incidents", issues: "overview", alerts: "overview" };
+const TABOF = { store: "stores", inc: "incidents", issues: "overview", alerts: "overview", audit: "audits" };
 const VIEW = {}, ACT = {}, INP = {};
 let ROUTE = [];
 function go(p) { const h = "#/" + p; if (location.hash === h) render(); else location.hash = h; }
@@ -63,7 +63,7 @@ function render() {
     <main class="wrap">${body}</main>`;
 }
 const demoBar = () => `<div class="demo">${ic("info")}<span><b>Demo.</b> Every store, person and record here is invented sample data.</span></div>`;
-function badge(tab) { let n = 0; if (OV.role === "am" && tab === "incidents") n = incAll(myStores()).filter(i => i.s === "new").length; if (OV.role === "risk" && tab === "incidents") n = incAll(STORES).filter(i => i.s === "review").length; if ((OV.role === "sm" || OV.role === "tm") && tab === "today" && typeof forYou === "function") n = forYou().filter(x => x.act).length; return n ? `<i class="bdg">${n}</i>` : ""; }
+function badge(tab) { let n = 0; if (OV.role === "am" && tab === "incidents") n = incAll(myStores()).filter(i => i.s === "new").length; if (OV.role === "risk" && tab === "incidents") n = incAll(STORES).filter(i => i.s === "review").length; if (OV.role === "risk" && tab === "audits") n = auditsAll(STORES).reduce((k, a) => k + Object.values(a.act).filter(x => x.done != null && x.ver == null).length, 0); if ((OV.role === "sm" || OV.role === "tm") && tab === "today" && typeof forYou === "function") n = forYou().filter(x => x.act).length; return n ? `<i class="bdg">${n}</i>` : ""; }
 ACT.tabhome = () => go(TABS[OV.role][0][0]);
 ACT.go = d => go(d.to);
 window.addEventListener("hashchange", () => { closeSheet(); render(); window.scrollTo(0, 0); });

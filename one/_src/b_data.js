@@ -78,8 +78,8 @@ function gen(si) {
       D.vis.push(Object.assign(v, { id: S.id + "v" + D.vis.length, si, t, t2: !feat && r() < F.nocheck ? null : t + len, by }));
     }
     /* lost and found */
-    if (r() < F.lf) { const t = d * 1440 + rint(r, 640, 1340), o = r(), known = r() < .35, days = o < .45 ? rint(r, 0, 6) : o < .95 ? rint(r, 7, 25) : rint(r, 36, 70), cn = (t % 1440) < 960 ? am : pm;
-      D.lf.push({ id: S.id + "f" + D.lf.length, si, item: pick(r, ITEMS), t, loc: pick(r, FLOC), by: cn.length ? pick(r, cn) : op, owner: known || o < .45 ? [FN[rint(r, 0, 40)] + " " + LN[rint(r, 0, 36)], "05" + rint(r, 0, 9) + " ••• ••" + rint(r, 10, 99)] : null, end: o < .45 ? "returned" : "mall", t2: (d + days) * 1440 + rint(r, 660, 1260), rep: FN[rint(r, 0, 40)] + " " + LN[rint(r, 16, 36)], stor: pick(r, ["Lost and found box, back office", "Safe, shelf 2", "Locked drawer, cash desk"]) }); }
+    if (r() < F.lf) { const t = d * 1440 + rint(r, 640, 1340), o = r(), known = r() < .35, mins = o < .38 ? rint(r, 20, 500) : o < .95 ? rint(r, 120, 1380) : rint(r, 2, 6) * 1440, cn = (t % 1440) < 960 ? am : pm;
+      D.lf.push({ id: S.id + "f" + D.lf.length, si, item: pick(r, ITEMS), t, loc: pick(r, FLOC), by: cn.length ? pick(r, cn) : op, owner: known || o < .38 ? [FN[rint(r, 0, 40)] + " " + LN[rint(r, 0, 36)], "05" + rint(r, 0, 9) + " ••• ••" + rint(r, 10, 99)] : null, end: o < .38 ? "returned" : "mall", t2: t + mins, rep: FN[rint(r, 0, 40)] + " " + LN[rint(r, 16, 36)], stor: pick(r, ["Lost and found box, back office", "Safe, shelf 2", "Locked drawer, cash desk"]) }); }
     /* incidents */
     if (!feat && r() < F.inc) { const ti = wpick(r, INC.map(x => x.w)), t = d * 1440 + rint(r, 620, 1350), cn = (t % 1440) < 960 ? am : pm; addInc(ti, t, cn.length ? pick(r, cn) : op, r); }
     if (d === 96 + si * 4 || d === 281 + si * 3) addInc(14, d * 1440 + 630, am.includes(mg) ? mg : op, r);
@@ -123,10 +123,10 @@ function anchors() {
   { const D = DB[FEAT], pm = crew0(FEAT, TODAY, "PM"), am = crew0(FEAT, TODAY, "AM");
     D.vis.push({ id: "JNva", si: FEAT, cat: "emp", co: HQ[2][2], name: HQ[2][1], eid: HQ[2][0], why: "Window change", boh: false, t: T + 620, t2: T + 695, by: am[0] });
     D.vis.push({ id: "JNvb", si: FEAT, cat: "ven", co: VEN[0][0], why: VEN[0][1], name: "Bilal Rahman", eid: "4471", sr: null, boh: true, t: T + 920, t2: T + 1060, by: pm[0] });
-    D.lf.push({ id: "JNfa", si: FEAT, item: "Sunglasses", t: T - 2 * 1440 + 1180, loc: "Fitting room 1", by: closer0(FEAT, TODAY - 2), owner: null, end: null, t2: null, rep: "", stor: "Lost and found box, back office" }); }
+    D.lf.push({ id: "JNfa", si: FEAT, item: "Sunglasses", t: T - 1440 + 1360, loc: "Fitting room 1", by: closer0(FEAT, TODAY - 1), owner: null, end: "mall", t2: T + 1050, rep: "Mall customer service", stor: "Lost and found box, back office" }); }
   for (const D of DB) { D.inc.sort((a, b) => a.rt - b.rt); D.vis.sort((a, b) => a.t - b.t); D.lf.sort((a, b) => a.t - b.t); D.iss.sort((a, b) => a.t - b.t); D.decl.sort((a, b) => a.t - b.t); }
 }
-function genAll() { tick(); DB = STORES.map((_, si) => gen(si)); anchors(); }
+function genAll() { tick(); DB = STORES.map((_, si) => gen(si)); anchors(); genAudits(); }
 
 /* ---------- reading the data as it stands "now" ---------- */
 let MEMO = {}, MKEY = "", VER = 0;
@@ -158,7 +158,7 @@ function holders(si) {
   });
 }
 function visOf(si) { return memo("vi" + si, () => DB[si].vis.filter(v => v.t <= NOW).concat(OV.vis.filter(v => v.si === si)).sort((a, b) => a.t - b.t).map(v => { const out = OV.visOut[v.id] != null ? OV.visOut[v.id] : v.t2 != null && v.t2 <= NOW ? v.t2 : null; return Object.assign({}, v, { out, inside: out == null && dayOf(v.t) === TODAY, noOut: out == null && dayOf(v.t) < TODAY }); })); }
-function lfOf(si) { return memo("lf" + si, () => DB[si].lf.filter(v => v.t <= NOW).concat(OV.lf.filter(v => v.si === si)).sort((a, b) => a.t - b.t).map(x => { const u = OV.lfUp[x.id], end = u ? u.end : x.t2 != null && x.t2 <= NOW ? x.end : null; return Object.assign({}, x, { end, c: u ? u.t : end ? x.t2 : null, owner: u && u.owner ? u.owner : x.owner, rep: u && u.rep ? u.rep : x.rep, old: !end && NOW - x.t > 30 * 1440 }); })); }
+function lfOf(si) { return memo("lf" + si, () => DB[si].lf.filter(v => v.t <= NOW).concat(OV.lf.filter(v => v.si === si)).sort((a, b) => a.t - b.t).map(x => { const u = OV.lfUp[x.id], end = u ? u.end : x.t2 != null && x.t2 <= NOW ? x.end : null; return Object.assign({}, x, { end, c: u ? u.t : end ? x.t2 : null, owner: u && u.owner ? u.owner : x.owner, rep: u && u.rep ? u.rep : x.rep, old: !end && NOW - x.t > 1440 }); })); }
 function incSt(i) {
   const u = OV.incUp[i.id] || {}, act = u.act || (i.act && i.act.t <= NOW ? i.act : null), seen = u.seen != null ? u.seen : i.seen != null && i.seen <= NOW ? i.seen : act ? act.t : null, rev = u.rev != null ? u.rev : act && i.rev != null && i.rev <= NOW ? i.rev : null;
   return { seenT: seen, actD: act, revT: rev, s: rev != null ? "closed" : act ? "review" : seen != null ? "action" : "new", notes: u.notes || [] };
@@ -207,7 +207,8 @@ function alertsOf(si) {
     const nc = ke.filter(e => e.tc == null && NOW - e.t > 120); if (nc.length) A(2, "key", "Key handover not confirmed by the receiver", `${P(si, nc[0].to).name} has not confirmed since ${fmtT(nc[0].t)}.`, `store/${S.id}/keys`);
     for (const i of incOf(si)) if (!i.actD && NOW - i.rt > 2880) A(2, "flag", `Incident waiting ${dur(NOW - i.rt)} for an action`, `${INC[i.ti].k}, ${i.id}.`, `inc/${i.id}`);
     const nv = visOf(si).filter(x => x.noOut && dayOf(x.t) >= T - 2); if (nv.length) A(1, "door", `${plural(nv.length, "visitor")} with no check-out recorded`, nv.map(x => x.co).join(", "), `store/${S.id}/visitors`);
-    const ol = lfOf(si).filter(x => x.old); if (ol.length) A(1, "box", `${plural(ol.length, "found item")} held more than 30 days`, ol.map(x => x.item).join(", "), `store/${S.id}/lost`);
+    const ol = lfOf(si).filter(x => x.old); if (ol.length) A(1, "box", `${plural(ol.length, "found item")} held more than 24 hours`, ol.map(x => x.item).join(", ") + ". Should go to mall management within 24 hours.", `store/${S.id}/lost`);
+    const la = auditsOf(si).slice(-1)[0]; if (la) { if (la.late) A(2, "clip", `${plural(la.late, "audit action")} past the agreed date`, `From the audit visit of ${fmtDs(dayOf(la.t))}.`, `audit/${la.id}`); if (la.ack == null && NOW - la.t2 > 3 * 1440) A(1, "clip", "Audit report not acknowledged by the store manager", `Visit of ${fmtDs(dayOf(la.t))}, result ${Math.round(la.pct)}%.`, `audit/${la.id}`); }
     let fast = 0; for (let d = T - 13; d <= T; d++) for (const f of ["o", "c"]) { const s = clState(si, d, f); if ((s.st === "ok" || s.st === "late") && s.dur < 60) fast++; } if (fast >= 3) A(2, "bolt", `${fast} checklists signed in under a minute in 14 days`, "Worth a look: were the checks really done?");
     return out.sort((a, b) => b.sev - a.sev);
   });

@@ -45,9 +45,10 @@ const pois = (r, l) => { const L = Math.exp(-l); let k = 0, p = 1; do { k++; p *
 const wpick = (r, ws) => { let x = r() * sum(ws); for (let i = 0; i < ws.length; i++) { x -= ws[i]; if (x < 0) return i; } return ws.length - 1; };
 
 /* ---------- saved demo state (this browser only) ---------- */
-const OV0 = () => ({ v: 1, clock: "live", role: null, pi: 2, cl: {}, kev: [], kconf: {}, kack: {}, vis: [], visOut: {}, vsr: {}, lf: [], lfUp: {}, inc: [], incUp: {}, iss: [], issUp: {}, decl: [], dack: {}, vault: [], pts: [], pack: {}, photo: {}, rota: {}, sign: {}, expl: {}, hud: {} });
+const OV0 = () => ({ v: 1, clock: "live", role: null, pi: 2, cl: {}, kev: [], kconf: {}, kack: {}, vis: [], visOut: {}, vsr: {}, lf: [], lfUp: {}, inc: [], incUp: {}, iss: [], issUp: {}, decl: [], dack: {}, vault: [], pts: [], pack: {}, photo: {}, rota: {}, sign: {}, expl: {}, hud: {}, aud: [], audUp: {} });
 let OV; try { OV = Object.assign(OV0(), JSON.parse(localStorage.getItem(LSK) || "{}")); } catch (e) { OV = OV0(); }
-const save = () => { try { localStorage.setItem(LSK, JSON.stringify(OV)); } catch (e) { } };
+const save = () => { try { localStorage.setItem(LSK, JSON.stringify(OV)); return true; } catch (e) { return false; } };
+let SVT; const saveSoon = () => { clearTimeout(SVT); SVT = setTimeout(save, 500); };
 
 /* ---------- stores and people (all invented) ---------- */
 const STORES = [["JN", "Jeddah North", "SA 9001", "KSA"], ["JS", "Jeddah South", "SA 9002", "KSA"], ["MK", "Makkah", "SA 9003", "KSA"], ["RN", "Riyadh North", "SA 9004", "KSA"], ["RE", "Riyadh East", "SA 9005", "KSA"], ["KH", "Al Khobar", "SA 9006", "KSA"],
@@ -159,7 +160,7 @@ const FORMS = [
   { k: "C", name: "Key declaration", freq: "Monthly, and when needed", who: "Manager or senior staff, acknowledged by each holder", rules: ["Completed by the manager or senior staff", "Each staff member acknowledges the keys and sensors in their name", "Serial number of each key; the employee code where a sensor has no serial", "Status updated monthly by the location manager"] },
   { k: "D", name: "Key handover log", freq: "Daily", who: "Manager and all staff", rules: ["The holder's name stays on every day's log until the keys are handed over", "The system records the date and time of each handover", "Complete handover history for every key", "The receiver confirms; the store manager acknowledges"] },
   { k: "E", name: "Visitor log", freq: "Daily, as and when required", who: "Manager and all staff", rules: ["Category chosen from a list: Company employee, or Vendor / Contractor", "Check-in and check-out date and time recorded by the system", "Service report number asked from every contractor"] },
-  { k: "F", name: "Lost and found log", freq: "Daily, as and when required", who: "Manager and all staff", rules: ["Date, time and finder fill themselves", "Items held longer than 30 days are flagged"] },
+  { k: "F", name: "Lost and found log", freq: "Daily, as and when required", who: "Manager and all staff", rules: ["Date, time and finder fill themselves", "Items not handed to mall management within 24 hours are flagged"] },
   { k: "G", name: "Vault code change", freq: "Every 6 months", who: "Manager and all staff", rules: ["Date of the last change is recorded and the next due date is counted", "The code itself is never typed in or stored", "Store manager and a witness both sign"] },
   { k: "H", name: "POS incident report", freq: "Daily, as and when required", who: "Manager and all staff", rules: ["Area Manager and the risk team are notified the moment a report is filed", "The report shows when each of them has seen it", "Management section for action, escalation and approval"] }
 ];
